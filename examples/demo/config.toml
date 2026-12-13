@@ -1,0 +1,21 @@
+# Demo instance: neutral brand and simulated devices. Used for demos, UI work and the CI smoke test.
+#   automation-server --data-dir ./instance init --from examples/demo
+#   automation-server --data-dir ./instance serve
+
+[server]
+host = "127.0.0.1"
+port = 8000
+allowed_hosts = ["localhost", "127.0.0.1"]
+
+[brand]
+product_name = "Control Panel"
+short_name = "Panel"
+accent = "#3b6ea5"
+support_text = "Demo instance with simulated devices."
+
+[security]
+setup_page = true
+admin_cidrs = []
+
+[seed]
+path = "seed.toml"

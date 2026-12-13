@@ -1,0 +1,23 @@
+# /etc/panel-kiosk.conf: read by /usr/local/bin/panel-kiosk every time it starts.
+# KEY=value lines only; the file is parsed, never executed. install-kiosk.sh writes SERVER and PANEL and
+# keeps every other line. Comments go on their own line or after the value, separated by a space
+# ("SERVER=http://192.168.50.2:8000  # main hall"); quote a value that itself contains " #".
+
+# The control server: scheme, host and port, nothing else. Use an IP literal or a name (e.g. a
+# DHCP-reserved IP, or control.local via avahi) that is listed in the server's [server] allowed_hosts.
+# Never put a pairing code or token here: the kiosk pairs once at /pair and keeps a cookie.
+SERVER=http://192.168.50.2:8000
+
+# Only for a panel in "open" auth mode when the server has more than one panel: opens /kiosk?panel=<slug>.
+# The slug is not a secret. Leave unset for paired or allowlisted kiosks.
+#PANEL=main
+
+# Chromium profile (keeps the pairing cookie). It must live on a writable, persistent filesystem:
+# with the Overlay File System enabled, point it at a writable partition or the kiosk forgets its
+# pairing at every reboot.
+#PROFILE_DIR=/home/kiosk/.local/share/panel-kiosk
+
+# Browser binary (default: chromium, else chromium-browser) and extra flags, space-separated, e.g.
+# --force-device-scale-factor=1.25 for a high-DPI panel.
+#CHROMIUM=/usr/bin/chromium
+#CHROMIUM_FLAGS=

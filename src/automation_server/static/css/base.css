@@ -1,0 +1,109 @@
+/* =============================================================================
+   Base: modern reset, typography, numerals, focus rings, reduced motion, kiosk hardening.
+   Loaded after tokens.css and before components.css (layout.BASE_STYLESHEETS).
+   ============================================================================= */
+
+/* ---- reset ---- */
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; }
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  font-family: var(--font);
+  line-height: var(--lh);
+  hanging-punctuation: first last;
+}
+body {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+img, picture, video, canvas, svg { display: block; max-width: 100%; }
+img { height: auto; }
+input, button, textarea, select { font: inherit; color: inherit; letter-spacing: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
+a { color: var(--accent-ink); text-underline-offset: .18em; }
+p, h1, h2, h3, h4, h5, h6 { overflow-wrap: break-word; }
+p { text-wrap: pretty; }
+h1, h2, h3, h4 { text-wrap: balance; line-height: var(--lh-tight); letter-spacing: -.015em; }
+h1 { font-size: var(--fs-h1); font-weight: 700; letter-spacing: -.02em; }
+h2 { font-size: 16px; font-weight: 700; }
+h3 { font-size: var(--fs-md); font-weight: 650; }
+h4 { font-size: var(--fs-sm); font-weight: 650; }
+ul[role="list"], ol[role="list"], menu { list-style: none; padding: 0; }
+table { border-collapse: collapse; }
+fieldset { border: 0; padding: 0; min-width: 0; }
+legend { padding: 0; }
+textarea { resize: vertical; }
+[hidden] { display: none !important; }
+dialog { color: inherit; margin: auto; } /* keep the UA centring of dialogs after the reset above */
+
+/* ---- numerals & code ---- */
+.tnum, time, output, kbd, .readout, .num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+code, kbd, samp, pre, .mono { font-family: var(--font-mono); font-size: .92em; }
+.mono { font-variant-numeric: tabular-nums; }
+
+/* ---- text utilities ---- */
+.muted { color: var(--text-muted); }
+.faint { color: var(--text-faint); }
+.nowrap { white-space: nowrap; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sr-only, .visually-hidden {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+.skip-link {
+  position: absolute; left: 12px; top: -100px; z-index: var(--z-toast);
+  padding: 8px 14px; border-radius: var(--r-sm); background: var(--text); color: var(--bg);
+  font-weight: 600; text-decoration: none;
+}
+.skip-link:focus-visible { top: 12px; }
+
+/* ---- layout utilities ---- */
+.stack { display: flex; flex-direction: column; gap: var(--gap); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.spacer { flex: 1; }
+
+/* ---- focus: visible ring for keyboard users only ---- */
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.surface-kiosk :focus-visible { outline-offset: 3px; }
+
+/* ---- reduced motion: everything collapses except functional feedback (.motion-essential) ---- */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.motion-essential), *:not(.motion-essential)::before, *:not(.motion-essential)::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- kiosk hardening (kiosk shells only; never on admin pages or the style guide) ----
+   Panning is allowed, pinch and double-tap zoom are not; no rubber-band, no text selection on
+   long-press, no drag ghosts. Sliders own every gesture (touch-action: none in components.css). */
+:root:has(.kiosk-hardened), :root:has(.kiosk-hardened) body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.kiosk-hardened {
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: pan-x pan-y;
+}
+.kiosk-hardened button, .kiosk-hardened a, .kiosk-hardened [role="button"] { touch-action: manipulation; }
+.kiosk-hardened img, .kiosk-hardened svg { -webkit-user-drag: none; }
+.kiosk-hardened button svg, .kiosk-hardened a svg { pointer-events: none; }
+.kiosk-hardened input, .kiosk-hardened textarea { -webkit-user-select: text; user-select: text; }

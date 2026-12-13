@@ -1,0 +1,146 @@
+# EDITABLE SEED DATA for the sample site's gym. Imported once into an empty DB (or with
+# `automation-server seed import --replace`). Afterwards the DB is the source of truth.
+
+[devices.qlc_osc]
+name = "QLC+ lighting (OSC commands)"
+driver = "qlcplus.osc"
+group = "Lights"                # kiosk header status chip; devices sharing a group share one chip
+host = "192.0.2.21"             # EDIT ME: lighting PC IP
+port = 7700                     # universe 1 = 7700 + (universe - 1)
+pulse_hold_s = 0.05
+health_from = "qlc_ws"          # borrow the web API's health, capped at DEGRADED (§5.4)
+
+[devices.qlc_ws]
+name = "QLC+ lighting (web API read-back)"
+driver = "qlcplus.ws"
+group = "Lights"
+enabled = true                  # set false if QLC+ is not started with --web-auth
+url = "ws://192.0.2.21:9999/qlcplusWS"
+username = "automation"         # level-20 account in QLC+'s web_passwd
+secret = "file:qlc_web_password"  # <data_dir>/secrets/qlc_web_password; never stored in the DB
+
+[devices.x32]
+name = "X32 gym console"
+driver = "x32.osc"
+group = "Sound"
+host = "192.0.2.22"             # EDIT ME
+port = 10023
+
+[[controls]]
+id = "gym.lights"
+kind = "scene_group"
+label = "Lights"
+
+[[controls.options]]
+key = "full"
+label = "Full"
+icon = "sun"
+bindings = [
+  { device = "qlc_osc", address = "/show/look/gym-full", role = "command" },
+  { device = "qlc_ws", address = "function:Gym Full", role = "feedback" },
+]
+
+[[controls.options]]
+key = "half"
+label = "Half Court"
+icon = "sun-dim"
+bindings = [
+  { device = "qlc_osc", address = "/show/look/gym-half", role = "command" },
+  { device = "qlc_ws", address = "function:Gym Half", role = "feedback" },
+]
+
+[[controls.options]]
+key = "game"
+label = "Game"
+icon = "trophy"
+bindings = [
+  { device = "qlc_osc", address = "/show/look/gym-game", role = "command" },
+  { device = "qlc_ws", address = "function:Gym Game", role = "feedback" },
+]
+
+[[controls.options]]
+key = "off"
+label = "Off"
+icon = "power"
+confirm = "hold"                # 800 ms hold-to-confirm on the wall panel
+bindings = [
+  { device = "qlc_osc", address = "/show/look/gym-off", role = "command" },
+  { device = "qlc_ws", address = "function:Gym Off", role = "feedback" },
+]
+
+[[controls]]
+id = "gym.brightness"
+kind = "level"
+label = "Brightness"
+display = "percent"
+reassert_on = ["qlc_ws"]        # QLC+ resets the Grand Master to 255 on project load
+bindings = [{ device = "qlc_osc", address = "/gym/master", role = "command" }]  # VC GM input binding
+
+[[controls]]
+id = "gym.volume"
+kind = "level"
+label = "Volume"
+display = "x32_db"
+bindings = [{ device = "x32", address = "/main/st/mix/fader" }]
+
+[[controls]]
+id = "gym.mute"
+kind = "mute"
+label = "Mute"
+bindings = [{ device = "x32", address = "/main/st/mix/on" }]   # driver inverts: on=1 means unmuted
+
+[[controls]]
+id = "gym.mics"
+kind = "level"
+label = "Mics"
+display = "x32_db"
+bindings = [{ device = "x32", address = "/dca/1/fader" }]      # EDIT ME: confirm DCA 1 = mics
+
+[[controls]]
+id = "gym.mics.mute"
+kind = "mute"
+label = "Mics mute"
+bindings = [{ device = "x32", address = "/dca/1/on" }]
+
+[[controls]]
+id = "gym.music"
+kind = "level"
+label = "Music"
+display = "x32_db"
+bindings = [{ device = "x32", address = "/dca/2/fader" }]      # EDIT ME: confirm DCA 2 = playback
+
+[[controls]]
+id = "gym.music.mute"
+kind = "mute"
+label = "Music mute"
+bindings = [{ device = "x32", address = "/dca/2/on" }]
+
+[[controls]]
+id = "gym.lobby"
+kind = "level"
+label = "Lobby speakers"
+display = "x32_db"
+bindings = [{ device = "x32", address = "/mtx/01/mix/fader" }] # EDIT ME: zone feed, if any
+
+[[controls]]
+id = "gym.lobby.mute"
+kind = "mute"
+label = "Lobby mute"
+bindings = [{ device = "x32", address = "/mtx/01/mix/on" }]
+
+[[panels]]
+slug = "gym"                    # URL: /panel/gym
+name = "Gym"
+theme = "dark"                  # kiosk theme: dark | light | system (§10.2)
+main = [
+  { control = "gym.lights" },
+  { control = "gym.volume", mute = "gym.mute", max_level = 0.75 },   # 0.75 -> step 767 = -0.01 dB
+]
+advanced = [
+  { control = "gym.lights" },
+  { control = "gym.brightness" },
+  { control = "gym.volume", mute = "gym.mute", max_level = 0.875 },  # step 895 = +5.0 dB
+  { control = "gym.mics", mute = "gym.mics.mute", max_level = 0.75 },
+  { control = "gym.music", mute = "gym.music.mute", max_level = 0.75 },
+  { control = "gym.lobby", mute = "gym.lobby.mute", max_level = 0.75 },
+]

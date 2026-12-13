@@ -1,0 +1,123 @@
+# Demo seed: the same controls and panel layout as a real site, driven by in-process simulated
+# devices (`sim`). Scene options read their state back from the same device (role "both"); the
+# brightness level is command-only, so it shows as "assumed", like an OSC-only Grand Master.
+# Imported once into an empty DB (or with `automation-server seed import --replace`).
+
+[devices.lights]
+name = "Lighting (simulated)"
+driver = "sim"
+group = "Lights"                # kiosk header status chip
+latency_ms = 40
+
+[devices.audio]
+name = "Audio console (simulated)"
+driver = "sim"
+group = "Sound"
+latency_ms = 20
+
+[[controls]]
+id = "room.lights"
+kind = "scene_group"
+label = "Lights"
+
+[[controls.options]]
+key = "full"
+label = "Full"
+icon = "sun"
+bindings = [{ device = "lights", address = "/look/full" }]
+
+[[controls.options]]
+key = "half"
+label = "Half Room"
+icon = "sun-dim"
+bindings = [{ device = "lights", address = "/look/half" }]
+
+[[controls.options]]
+key = "presentation"
+label = "Presentation"
+icon = "presentation"
+bindings = [{ device = "lights", address = "/look/presentation" }]
+
+[[controls.options]]
+key = "off"
+label = "Off"
+icon = "power"
+confirm = "hold"
+bindings = [{ device = "lights", address = "/look/off" }]
+
+[[controls]]
+id = "room.brightness"
+kind = "level"
+label = "Brightness"
+display = "percent"
+reassert_on = ["lights"]
+bindings = [{ device = "lights", address = "/master", role = "command" }]
+
+[[controls]]
+id = "room.volume"
+kind = "level"
+label = "Volume"
+display = "x32_db"
+bindings = [{ device = "audio", address = "/main/st/mix/fader" }]
+
+[[controls]]
+id = "room.mute"
+kind = "mute"
+label = "Mute"
+bindings = [{ device = "audio", address = "/main/st/mix/on" }]
+
+[[controls]]
+id = "room.mics"
+kind = "level"
+label = "Mics"
+display = "x32_db"
+bindings = [{ device = "audio", address = "/dca/1/fader" }]
+
+[[controls]]
+id = "room.mics.mute"
+kind = "mute"
+label = "Mics mute"
+bindings = [{ device = "audio", address = "/dca/1/on" }]
+
+[[controls]]
+id = "room.music"
+kind = "level"
+label = "Music"
+display = "x32_db"
+bindings = [{ device = "audio", address = "/dca/2/fader" }]
+
+[[controls]]
+id = "room.music.mute"
+kind = "mute"
+label = "Music mute"
+bindings = [{ device = "audio", address = "/dca/2/on" }]
+
+[[controls]]
+id = "room.lobby"
+kind = "level"
+label = "Lobby speakers"
+display = "x32_db"
+bindings = [{ device = "audio", address = "/mtx/01/mix/fader" }]
+
+[[controls]]
+id = "room.lobby.mute"
+kind = "mute"
+label = "Lobby mute"
+bindings = [{ device = "audio", address = "/mtx/01/mix/on" }]
+
+[[panels]]
+slug = "main"
+name = "Main Room"
+theme = "dark"
+main = [
+  { control = "room.lights" },
+  { control = "room.volume", mute = "room.mute", max_level = 0.75 },
+]
+advanced = [
+  { control = "room.lights" },
+  { control = "room.brightness" },
+  { control = "room.volume", mute = "room.mute", max_level = 0.875 },
+  { control = "room.mics", mute = "room.mics.mute", max_level = 0.75 },
+  { control = "room.music", mute = "room.music.mute", max_level = 0.75 },
+  { control = "room.lobby", mute = "room.lobby.mute", max_level = 0.75 },
+]

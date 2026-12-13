@@ -1,0 +1,41 @@
+# /etc/chrony/chrony.conf for the automation server on an isolated AV network (no internet).
+#
+# Why: session expiry, audit timestamps and the panel header clock all use wall-clock time. A Pi 4 has
+# no RTC (a Pi 5's needs a battery), so after a power cut the clock restarts from the last saved time.
+# The server serves time to the kiosks; give it a real upstream whenever one is reachable.
+#
+# Install: sudo apt install chrony; copy this file over /etc/chrony/chrony.conf; edit the two EDIT ME
+# lines; sudo systemctl restart chrony. Check: chronyc tracking; chronyc sources; chronyc clients.
+
+# --- upstream time ---------------------------------------------------------------------------------
+# EDIT ME: an NTP server reachable from this box, e.g. the main LAN's router or domain controller.
+# Debian's default "pool 2.debian.pool.ntp.org" lines are pointless without internet: leave them out.
+#server 10.0.0.1 iburst
+# A Pi 5 with an RTC battery: keep the RTC in step (harmless elsewhere).
+rtcsync
+
+# --- serve the kiosk VLAN --------------------------------------------------------------------------
+# EDIT ME: the network(s) the kiosks are on (the kiosk VLAN).
+allow 192.168.51.0/24
+# Keep serving when no upstream is reachable, at a stratum low enough for clients to accept but high
+# enough that any real upstream wins. "orphan" lets several local servers agree among themselves.
+local stratum 10 orphan
+
+# --- clock discipline ------------------------------------------------------------------------------
+# Step the clock if it is off by more than 1 s during the first three updates (boot), slew afterwards.
+makestep 1 3
+driftfile /var/lib/chrony/chrony.drift
+ntsdumpdir /var/lib/chrony
+logdir /var/log/chrony
+maxupdateskew 100.0
+leapsectz right/UTC
+
+# Debian's include directories (drop-ins, DHCP-provided sources).
+confdir /etc/chrony/conf.d
+sourcedir /run/chrony-dhcp
+sourcedir /etc/chrony/sources.d
+
+# --- on each kiosk ---------------------------------------------------------------------------------
+# install-kiosk.sh --ntp <server-ip> writes /etc/chrony/sources.d/automation-server.sources with:
+#   server <server-ip> iburst prefer
+# and keeps Debian's default chrony.conf otherwise.

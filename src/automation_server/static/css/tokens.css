@@ -1,0 +1,195 @@
+/* =============================================================================
+   Design tokens (architecture §10.1, docs/design/README.md "Shared tokens").
+
+   - Every colour is a light-dark() pair. <html data-theme="light|dark|system"> sets color-scheme,
+     which picks one side of every pair ("system" keeps "light dark" and follows the OS live).
+   - Unregistered custom properties keep light-dark() unresolved until they are *used*, so any
+     element can force a scheme for its subtree (.scheme-light / .scheme-dark below; the style guide
+     uses them to show every theme side by side).
+   - Brand inputs (--brand-*) come from the generated /brand/theme.css, which loads after this file.
+     The accent family is derived from them with color-mix(); nothing else is brand-specific.
+   - Two surface flavours share the same semantic names: the defaults below are the admin
+     "Console" look; .surface-kiosk re-points them to the kiosk "Glass" look.
+   ============================================================================= */
+
+:root {
+  color-scheme: light dark;
+
+  /* ---- brand inputs (overridden by /brand/theme.css) ---- */
+  --brand-accent: #2f6feb;
+  --brand-accent-dark: var(--brand-accent);
+  --brand-accent-contrast: #ffffff;
+  --brand-accent-dark-contrast: var(--brand-accent-contrast);
+  --brand-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+
+  /* ---- accent family, all derived from the brand accent ---- */
+  --accent: light-dark(var(--brand-accent), var(--brand-accent-dark));
+  --accent-contrast: light-dark(var(--brand-accent-contrast), var(--brand-accent-dark-contrast));
+  --accent-hi: color-mix(in oklab, var(--accent), #fff 16%);
+  --accent-lo: color-mix(in oklab, var(--accent), #000 20%);
+  --accent-ink: light-dark(color-mix(in oklab, var(--accent) 86%, #000), color-mix(in oklab, var(--accent) 60%, #fff));
+  --accent-soft: light-dark(color-mix(in oklab, var(--accent) 11%, transparent), color-mix(in oklab, var(--accent) 20%, transparent));
+  --accent-line: light-dark(color-mix(in oklab, var(--accent) 45%, transparent), color-mix(in oklab, var(--accent) 55%, transparent));
+  --accent-glow: light-dark(color-mix(in oklab, var(--accent) 40%, transparent), color-mix(in oklab, var(--accent) 62%, transparent));
+  --focus: light-dark(color-mix(in oklab, var(--accent) 90%, #000), color-mix(in oklab, var(--accent) 65%, #fff));
+
+  /* ---- neutrals ("Console"; .surface-kiosk overrides) ---- */
+  --bg: light-dark(#eceef2, #0b0d12);
+  --bg-tint: light-dark(#e3e7ee, #10131c);
+  --surface: light-dark(#ffffff, #12161d);
+  --surface-2: light-dark(#f5f6f8, #181d26);
+  --surface-3: light-dark(#e9ecf0, #202632);
+  --surface-raised: light-dark(#ffffff, #1a1f29);
+  --well: light-dark(#e2e6eb, #07090d);
+  --well-2: light-dark(#d5dae1, #1c212b);
+  --hover: light-dark(rgb(15 23 42 / .045), rgb(255 255 255 / .055));
+  --press: light-dark(rgb(15 23 42 / .10), rgb(255 255 255 / .13));
+  --border: light-dark(#d5d9e0, #242a35);
+  --border-strong: light-dark(#b6bdc8, #353d4b);
+  --sheen: light-dark(rgb(255 255 255 / .95), rgb(255 255 255 / .045));
+  --scrim: light-dark(rgb(228 231 236 / .82), rgb(4 5 8 / .80));
+  --hatch: light-dark(rgb(15 23 42 / .10), rgb(255 255 255 / .09));
+
+  --text: light-dark(#0d1117, #eef1f6);
+  --text-2: light-dark(#2d333c, #d5dae2);
+  --text-muted: light-dark(#536072, #98a2b3);
+  --text-faint: light-dark(#6b7585, #788294);
+  --text-on-strong: light-dark(#ffffff, #0b0d12);
+
+  /* ---- status: always paired with an icon or shape plus a word, never colour alone ---- */
+  --ok: light-dark(#0d7f55, #3dd68c);
+  --warn: light-dark(#a85507, #f5b544);
+  --danger: light-dark(#c92a36, #ff6b6e);
+  /* mute fill and destructive buttons: white label text needs 4.5:1 on it in both themes (#d42f3c
+     4.9:1, #d63842 4.7:1) — the MUTED label (20px/650) and 13px Delete buttons are not large text */
+  --danger-fill: light-dark(#d42f3c, #d63842);
+  --danger-contrast: #ffffff;
+  --info: var(--accent-ink);
+  --ok-soft: color-mix(in oklab, var(--ok) 13%, transparent);
+  --warn-soft: color-mix(in oklab, var(--warn) 15%, transparent);
+  --danger-soft: color-mix(in oklab, var(--danger) 12%, transparent);
+  --ok-line: color-mix(in oklab, var(--ok) 32%, transparent);
+  --warn-line: color-mix(in oklab, var(--warn) 40%, transparent);
+  --danger-line: color-mix(in oklab, var(--danger) 36%, transparent);
+
+  /* ---- slider thumb ("fader cap") ---- */
+  --cap-top: light-dark(#ffffff, #e8ecf2);
+  --cap-bot: light-dark(#eceff3, #bfc7d3);
+  --cap-border: light-dark(#a9b1be, #05070a);
+  --tick: light-dark(#9aa3b1, #3b4352);
+  --tick-major: light-dark(#6f7988, #5a6475);
+
+  /* ---- elevation (cards get a shadow in light mode only) ---- */
+  --shadow-color: light-dark(rgb(16 24 40 / .07), rgb(0 0 0 / 0));
+  --shadow-color-strong: light-dark(rgb(22 28 45 / .16), rgb(0 0 0 / .55));
+  --shadow-color-soft: light-dark(rgb(22 28 45 / .06), rgb(0 0 0 / .32));
+  --shadow-1: 0 1px 2px var(--shadow-color);
+  --shadow-2: 0 1px 2px var(--shadow-color-soft), 0 14px 34px -18px var(--shadow-color-strong);
+  --shadow-3: 0 2px 6px var(--shadow-color-soft), 0 32px 64px -28px var(--shadow-color-strong);
+
+  /* ---- type ---- */
+  --font: var(--brand-font);
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  --fs-xs: 11.5px;     /* admin table heads, pills */
+  --fs-meta: 12.5px;   /* admin meta lines */
+  --fs-sm: 13px;       /* admin controls */
+  --fs-body: 14px;     /* admin body */
+  --fs-md: 15px;
+  --fs-sub: 16px;      /* kiosk captions */
+  --fs-label: 18px;    /* kiosk minimum label */
+  --fs-label-lg: 20px;
+  --fs-title: 22px;
+  --fs-h1: 24px;
+  --fs-tile: 30px;
+  --fs-head: 30px;     /* kiosk panel name */
+  --fs-readout: 34px;
+  --fs-hero: 60px;     /* kiosk volume readout */
+  --lh: 1.4;
+  --lh-tight: 1.15;
+
+  /* ---- shape ---- */
+  --r-xs: 7px;
+  --r-sm: 9px;
+  --r-md: 12px;
+  --radius: 16px;
+  --r-lg: 20px;
+  --r-xl: 24px;
+  --r-2xl: 30px;
+  --r-pill: 999px;
+
+  /* ---- spacing ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+  --gap: 12px;
+  --gap-lg: 20px;
+  --tap-min: 56px;      /* kiosk minimum target */
+  --tap-admin: 36px;    /* admin desktop target */
+
+  /* ---- motion (press = scale(.97); collapses under prefers-reduced-motion) ---- */
+  --dur-fast: 120ms;
+  --dur: 150ms;
+  --dur-slow: 180ms;
+  --ease: cubic-bezier(.2, .75, .25, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --press-scale: .97;
+
+  /* ---- translucency (enhancement only; see components.css @supports) ---- */
+  --glass-blur: 22px;
+  --chip-blur: 14px;
+
+  /* ---- stacking ---- */
+  --z-base: 0;
+  --z-raised: 1;
+  --z-sticky: 10;
+  --z-header: 20;
+  --z-menu: 30;
+  --z-overlay: 40;
+  --z-sheet: 50;
+  --z-banner: 60;
+  --z-toast: 70;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+/* data-theme="system" (or none) keeps "light dark" and follows prefers-color-scheme. */
+
+/* Force a scheme for one subtree (style guide previews, an always-dark inset, ...). */
+.scheme-light { color-scheme: light; }
+.scheme-dark { color-scheme: dark; }
+.scheme-system { color-scheme: light dark; }
+
+/* Slow single-board computers: a per-panel setting renders <html data-effects="reduced">. */
+:root[data-effects="reduced"] {
+  --glass-blur: 0px;
+  --chip-blur: 0px;
+}
+
+/* ---- kiosk "Glass" flavour: same names, glass values ---- */
+.surface-kiosk {
+  --surface: light-dark(rgb(255 255 255 / .72), rgb(255 255 255 / .045));
+  --surface-2: light-dark(rgb(255 255 255 / .94), rgb(255 255 255 / .085));
+  --surface-3: light-dark(rgb(255 255 255 / .60), rgb(255 255 255 / .12));
+  --surface-raised: light-dark(rgb(250 251 253 / .86), rgb(22 25 33 / .78));
+  --well: light-dark(rgb(15 23 42 / .06), rgb(255 255 255 / .065));
+  --well-2: light-dark(rgb(15 23 42 / .11), rgb(255 255 255 / .12));
+  --press: light-dark(rgb(15 23 42 / .10), rgb(255 255 255 / .13));
+  --border: light-dark(rgb(15 23 42 / .09), rgb(255 255 255 / .075));
+  --border-strong: light-dark(rgb(15 23 42 / .16), rgb(255 255 255 / .15));
+  --sheen: light-dark(rgb(255 255 255 / .95), rgb(255 255 255 / .07));
+  --scrim: light-dark(rgb(230 233 239 / .66), rgb(7 9 13 / .62));
+  --hatch: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .06));
+  --text: light-dark(#0e1116, #f3f5f8);
+  --text-2: light-dark(#2d333c, #d5dae2);
+  --text-muted: light-dark(#59616f, #9ca4b3);
+  --text-faint: light-dark(#737c8b, #6a7282);   /* light: 3.6:1 on --bg (icons need 3:1) */
+  --accent-ink: light-dark(color-mix(in oklab, var(--accent) 84%, #000), color-mix(in oklab, var(--accent) 60%, #fff));
+  --accent-soft: light-dark(color-mix(in oklab, var(--accent) 12%, transparent), color-mix(in oklab, var(--accent) 22%, transparent));
+  --shadow-color: light-dark(rgb(22 28 45 / .06), rgb(0 0 0 / .32));
+  --radius: 18px;
+}

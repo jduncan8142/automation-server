@@ -1,0 +1,662 @@
+/* =============================================================================
+   Kiosk surfaces (docs/design/README.md: mockup A "Glass"). Loaded after the shared stylesheets on
+   /panel/* (layout.page_stylesheets) and, for the keypad, by /pair. Markup: web/components/
+   controls.py, keypad.py and web/pages/{panel,advanced,pair}.py.
+
+   Sections: header fit · panel layout · scene tiles · volume card & level cards · advanced page (tabs,
+   warnings, strips, lights, panel tab) · keypads (shared) · PIN sheet · pairing page · overlays
+   (offline banner, toasts, sleep, burn-in) · portrait (container queries) · narrow & short screens
+   (1024x600, 800x480, phones) · translucency (enhancement)
+
+   Rules: no inline styles anywhere (CSP style-src 'self'): per-element numbers arrive through custom
+   properties that scripts set with style.setProperty (--hold, --burn-x/y, --drift-x/y, slider vars).
+   ============================================================================= */
+
+/* ---------------------------------------------------------------- panel layout */
+.surface-kiosk {
+  --key-bg: light-dark(rgb(255 255 255 / .86), rgb(255 255 255 / .085));
+  --key-press: light-dark(rgb(15 23 42 / .12), rgb(255 255 255 / .24));
+  --tile-top: light-dark(rgb(255 255 255 / .94), rgb(255 255 255 / .075));
+  --tile-bottom: light-dark(rgb(255 255 255 / .74), rgb(255 255 255 / .035));
+  --seg-on: light-dark(#ffffff, rgb(255 255 255 / .14));
+}
+
+.kiosk-main { container: kiosk / size; }
+
+/* ---------------------------------------------------------------- header fit
+   The name keeps room for itself and the logo is never covered: healthy chips drop their word with
+   3+ groups or under 900px (and go icon-only on the advanced page, which also carries the countdown
+   and Exit). Problem chips keep their words at every width, up to 3 groups on the main page and 2 on
+   the advanced page; beyond that every chip is icon + group name and the icon shape (alert-triangle,
+   wifi-off, x-circle) carries the state. As a last resort the chip row clips instead of pushing the
+   logo or Exit out of the header. */
+/* one explicit column: the footer's support line (or a long panel name) can never widen the shell
+   beyond the screen */
+.kiosk-shell { grid-template-columns: minmax(0, 1fr); }
+.kiosk-brand { flex: 1 1000 auto; min-width: 9rem; }   /* the name gives way first, down to its minimum */
+.kiosk-status { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.kiosk-status > .chip { flex: none; }
+/* (an icon-only chip keeps its group name for screen readers: the label is clipped, not removed) */
+/* 3 groups: healthy chips drop "Online"; 4+: every chip drops its word (the icon shape still says it)
+   and healthy ones show just the icon */
+.kiosk-status:has(> .chip:nth-child(3)) .chip[data-status="online"] .chip-state,
+.kiosk-status:has(> .chip:nth-child(4)) .chip .chip-state { display: none; }
+.kiosk-status:has(> .chip:nth-child(4)) .chip[data-status="online"] .chip-label,
+.kiosk-shell[data-section="advanced"] .kiosk-status:has(> .chip:nth-child(3)) .chip[data-status="online"] .chip-label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.kiosk-status:has(> .chip:nth-child(4)) .chip[data-status="online"],
+.kiosk-shell[data-section="advanced"] .kiosk-status:has(> .chip:nth-child(3)) .chip[data-status="online"] { padding: 0 12px; }
+/* the advanced header also carries the countdown and Exit (and the tab bar spells out every device
+   problem): healthy chips say just their group, and with 3+ groups no chip repeats its word and the
+   clock steps aside */
+@media (max-width: 1440px) {
+  .kiosk-shell[data-section="advanced"] .kiosk-status .chip[data-status="online"] .chip-state { display: none; }
+}
+.kiosk-shell[data-section="advanced"] .kiosk-status:has(> .chip:nth-child(3)) .chip .chip-state { display: none; }
+.kiosk-shell[data-section="advanced"]:has(.kiosk-status > .chip:nth-child(3)) .kiosk-clock { display: none; }
+@media (max-width: 1100px) {
+  .kiosk-shell[data-section="advanced"]:has(.kiosk-status > .chip:nth-child(3)) .elevation-chip .chip-state { display: none; }
+}
+
+.panel-body {
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 29vw, 380px); gap: 20px;
+  height: 100%; min-height: 0;
+}
+.panel-body[data-layout="scenes"] { grid-template-columns: minmax(0, 1fr); }
+.panel-body[data-layout="levels"] { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.panel-body[data-layout="levels"] .panel-levels { width: min(100%, 760px); }
+.panel-body[data-layout="both"]:has(.panel-levels[data-count="2"]) {
+  grid-template-columns: minmax(0, 1fr) clamp(520px, 50vw, 700px);
+}
+.panel-scenes { display: grid; grid-auto-rows: minmax(0, 1fr); gap: 18px; min-height: 0; min-width: 0; }
+.panel-levels { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; min-height: 0; }
+.panel-empty { height: 100%; align-content: center; }
+
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; padding: 0 4px; }
+.sec-head h2 { font-size: var(--fs-title); font-weight: 650; letter-spacing: -.015em; }
+
+/* ---------------------------------------------------------------- scene tiles */
+.scenes { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; }
+.tiles {
+  --cols: 4;
+  display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(96px, 1fr);
+  gap: 16px; min-height: 0;
+}
+.tiles[data-count="1"] { --cols: 1; }
+.tiles[data-count="2"], .tiles[data-count="4"] { --cols: 2; }
+/* one or two options: tile-sized, not full-height slabs; stacked when their column is tall */
+.tiles[data-count="1"], .tiles[data-count="2"] { grid-auto-rows: minmax(96px, 300px); align-content: start; }
+.panel-scenes, .adv-scenes { container: scenes / size; }
+@container scenes (aspect-ratio < 0.8) {
+  .tiles[data-count="2"] { --cols: 1; }
+}
+.tiles[data-count="3"], .tiles[data-count="5"], .tiles[data-count="6"],
+.tiles[data-count="7"], .tiles[data-count="8"], .tiles[data-count="9"] { --cols: 3; }
+
+.tile {
+  position: relative; isolation: isolate; overflow: hidden; min-width: 120px; min-height: 96px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  padding: 22px 22px 20px; border-radius: var(--r-xl); text-align: left; color: var(--text);
+  background: linear-gradient(180deg, var(--tile-top), var(--tile-bottom));
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--sheen), var(--shadow-2);
+  touch-action: manipulation;
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-slow) var(--ease),
+              color var(--dur) var(--ease), border-color var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+.tile::after { /* the accent layer fades in instead of snapping */
+  content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity var(--dur-slow) var(--ease);
+  background:
+    radial-gradient(110% 80% at 15% 0%, rgb(255 255 255 / .12), transparent 55%),
+    linear-gradient(155deg, var(--accent-hi) 0%, var(--accent) 52%, var(--accent-lo) 100%);
+}
+.tile:active:not([aria-disabled="true"]) { transform: scale(var(--press-scale)); transition-duration: 90ms; }
+.tile-top { display: flex; align-items: flex-start; justify-content: space-between; }
+.tile-icon {
+  position: relative; width: 64px; height: 64px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  background: var(--well); color: var(--text); transition: background-color var(--dur) var(--ease), color var(--dur);
+}
+.tile-icon > .icon { width: 32px; height: 32px; }
+.tile-badge {
+  width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: #ffffff; color: var(--accent-lo); box-shadow: 0 4px 12px -4px rgb(0 0 0 / .35);
+  opacity: 0; transform: scale(.5); transition: opacity var(--dur) var(--ease), transform var(--dur-slow) var(--ease-out);
+}
+.tile-badge .icon { width: 22px; height: 22px; stroke-width: 3; }
+.tile-text { display: block; min-width: 0; }
+.tile-label { display: block; font-size: var(--fs-tile); font-weight: 680; letter-spacing: -.02em; line-height: 1.1; overflow-wrap: break-word; hyphens: auto; }
+.tile { container: tile / inline-size; }
+@container tile (max-width: 190px) {   /* narrow tiles (6 options on a small panel) */
+  .tile .tile-label { font-size: 20px; letter-spacing: -.01em; }
+  .tile .tile-state { font-size: 15px; }
+}
+.tile-state {
+  display: flex; align-items: center; gap: 6px; min-height: 1.35em; margin-top: 6px;
+  font-size: var(--fs-label); color: var(--text-muted); transition: color var(--dur);
+}
+
+.tile.is-active {
+  color: var(--accent-contrast); border-color: color-mix(in oklab, var(--accent-hi) 70%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .28), 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent),
+              0 20px 46px -16px var(--accent-glow), 0 0 90px -26px var(--accent-glow);
+}
+.tile.is-active::after { opacity: 1; }
+.tile.is-active .tile-icon { background: rgb(255 255 255 / .95); color: var(--accent-lo); }
+.tile.is-active .tile-badge { opacity: 1; transform: none; }
+.tile.is-active .tile-state { color: color-mix(in oklab, var(--accent-contrast) 88%, transparent); font-weight: 600; }
+/* assumed-active: the same fill, a hollow badge (nothing confirmed it) */
+.tile.is-assumed .tile-badge { background: transparent; color: var(--accent-contrast); border: 2px dashed currentColor; box-shadow: none; }
+.tile.is-assumed .tile-badge .icon { width: 18px; height: 18px; }
+
+.tile.is-pending {
+  box-shadow: inset 0 1px 0 var(--sheen), 0 0 0 2px var(--accent-ink), var(--shadow-2);
+  animation: tile-pend 1.1s ease-in-out infinite;
+}
+.tile.is-pending .tile-badge {
+  opacity: 1; transform: none; background: transparent; box-shadow: none;
+  border: 3px solid var(--well-2); border-top-color: var(--accent-ink); animation: tile-spin .8s linear infinite;
+}
+.tile.is-pending .tile-badge .icon { display: none; }
+.tile.is-pending .tile-state { color: var(--accent-ink); }
+.tile.is-error { box-shadow: inset 0 1px 0 var(--sheen), 0 0 0 2px var(--warn-line), var(--shadow-2); }
+.tile.is-error .tile-state { color: var(--warn); font-weight: 600; }
+.tile.is-error .tile-state::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: currentColor; rotate: 45deg; }
+.tile.is-unavailable { opacity: .48; cursor: not-allowed; box-shadow: inset 0 1px 0 var(--sheen); }
+.tile.is-unavailable .tile-state { color: var(--text-muted); font-weight: 600; }
+.tile.nudge { animation: tile-nudge .32s var(--ease); }
+@keyframes tile-pend { 50% { box-shadow: inset 0 1px 0 var(--sheen), 0 0 0 2px color-mix(in oklab, var(--accent-ink) 30%, transparent), var(--shadow-2); } }
+@keyframes tile-spin { to { rotate: 1turn; } }
+@keyframes tile-nudge { 30% { transform: scale(.985); } 65% { transform: scale(1.012); } }
+
+/* hold-to-confirm: the ring and sweep follow --hold (0..1), set every frame by tiles.js, so the
+   feedback also shows under prefers-reduced-motion */
+.hold-ring { position: absolute; inset: -5px; width: 74px; height: 74px; rotate: -90deg; pointer-events: none; opacity: 0; transition: opacity var(--dur-fast); }
+.hold-ring circle { fill: none; stroke: var(--text); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: calc(100 - var(--hold, 0) * 100); }
+.hold-fill { position: absolute; inset: 0; z-index: -1; background: var(--well); transform-origin: left center; transform: scaleX(var(--hold, 0)); pointer-events: none; }
+.tile.is-holding .hold-ring { opacity: 1; }
+.tile.is-holding { transform: scale(.985); }
+.tile.is-active .hold-ring circle { stroke: var(--accent-lo); }
+
+/* ---------------------------------------------------------------- volume card & level cards */
+.volume-card {
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 16px; padding: 22px; min-height: 0; min-width: 0;
+  container: card / inline-size;
+}
+.volume-card:not(:has(.mute-btn)) { grid-template-rows: auto minmax(0, 1fr); }
+.vol-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
+.vol-row .card-title { font-size: var(--fs-title); font-weight: 650; letter-spacing: -.015em; }
+.vol-src { font-size: var(--fs-sub); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vol-read { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; min-height: 63px; }
+.vol-read .readout-hero { font-size: var(--fs-hero); }
+.level-card .vol-read .readout { font-size: 44px; }
+.vol-meta { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+/* Side-by-side cards (and very narrow ones) stack their header the same way — title, caption,
+   readout, chips — so neighbouring faders line up whatever their readouts say; a card on its own
+   lets the chip wrap next to or under the readout. */
+.vol-row .card-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vol-src { flex: 0 100 auto; min-width: 0; }
+.panel-levels:not([data-count="1"]) .vol-row, .adv-levels:not([data-count="1"]) .vol-row {
+  flex-direction: column; align-items: stretch; gap: 0; min-height: 50px;
+}
+.panel-levels:not([data-count="1"]) .vol-read, .adv-levels:not([data-count="1"]) .vol-read {
+  flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 6px;
+}
+.panel-levels:not([data-count="1"]) .vol-meta, .adv-levels:not([data-count="1"]) .vol-meta {
+  margin-left: 0; flex-direction: row; flex-wrap: wrap; align-items: center; min-height: 30px;
+}
+@container card (max-width: 240px) {
+  .vol-row { flex-direction: column; align-items: stretch; gap: 0; min-height: 50px; }
+  .vol-read { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 6px; }
+  .vol-meta { margin-left: 0; flex-direction: row; flex-wrap: wrap; align-items: center; min-height: 30px; }
+  .vol-read .readout-hero { font-size: 44px; }
+}
+.unavail-note {
+  display: none; align-items: center; gap: 6px; min-width: 0; max-width: 100%; overflow: hidden;
+  font-size: var(--fs-sub); font-weight: 600; color: var(--danger); white-space: nowrap;
+}
+.unavail-note .icon { width: 17px; height: 17px; flex: none; }
+.unavail-note > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }   /* never wider than its card */
+.is-unavailable .unavail-note { display: inline-flex; }
+.strip-spacer { display: grid; place-items: center; }
+.readout.is-unset .readout-value { font-size: .52em; font-weight: 650; letter-spacing: -.01em; color: var(--text-muted); }
+.vol-slider { min-height: 0; display: grid; }
+.vol-slider .slider-v { min-height: 160px; }
+.vol-slider-h { display: none; }
+.volume-card.is-muted .readout, .strip.is-muted .readout { color: var(--text-muted); }
+/* at −∞ / 0 % nothing is lit: no sliver of fill peeking out around the thumb */
+.surface-kiosk .slider[aria-valuenow="0"] .slider-fill { visibility: hidden; }
+.is-unavailable .slider, .is-unavailable .readout { opacity: .55; }
+
+.mute-btn.is-pending { box-shadow: inset 0 1px 0 var(--sheen), 0 0 0 2px var(--accent-ink); }
+.mute-btn:disabled { cursor: not-allowed; }
+
+.assumed.is-error { color: var(--warn); }
+.assumed.is-error::before { border-style: solid; border-radius: 3px; rotate: 45deg; width: 9px; height: 9px; }
+
+/* ---------------------------------------------------------------- advanced page */
+.kiosk-shell[data-section="advanced"] { grid-template-rows: 76px minmax(0, 1fr) 0; }
+.adv-body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
+.adv-body > .panel-empty { grid-row: 2; }
+.adv-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 2px 0 16px; }
+.adv-tabs.seg-lg { border-color: var(--border); }
+.adv-tabs.seg-lg .seg-btn { min-height: 56px; }
+.adv-tabs .seg-btn[aria-selected="false"] { color: light-dark(var(--text-2), var(--text-muted)); }
+.adv-tabs .seg-btn[aria-selected="true"] { background: var(--seg-on); color: var(--text); box-shadow: inset 0 1px 0 var(--sheen), var(--shadow-1); }
+.adv-tabs .seg-btn[aria-selected="true"] .icon { color: var(--text); }
+.adv-warnings { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; }
+.adv-warning {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 16px 6px 12px; border-radius: var(--r-pill);
+  font-size: var(--fs-sub); font-weight: 600; color: var(--warn); line-height: 1.2;
+  background: color-mix(in oklab, var(--warn) 10%, var(--surface)); border: 1px solid var(--warn-line);
+}
+.adv-warning .icon { width: 18px; height: 18px; flex: none; }
+.adv-warning[data-status="offline"], .adv-warning[data-status="error"] {
+  color: var(--danger); background: color-mix(in oklab, var(--danger) 9%, var(--surface)); border-color: var(--danger-line);
+}
+.adv-warning[data-status="unknown"] { color: var(--text-muted); background: var(--surface); border-color: var(--border); }
+.adv-panel { min-height: 0; height: 100%; padding-bottom: 20px; }
+
+/* sound: channel strips */
+.strips {
+  --n: 4;
+  display: grid; grid-template-columns: repeat(var(--n), minmax(200px, 1fr)); gap: 16px; height: 100%; min-height: 0;
+}
+.strips[data-count="1"] { --n: 1; grid-template-columns: minmax(0, 340px); }
+.strips[data-count="2"] { --n: 2; grid-template-columns: repeat(2, minmax(0, 340px)); }
+.strips[data-count="3"] { --n: 3; }
+.strips[data-count="5"] { --n: 5; }
+.strips[data-count="6"] { --n: 6; }
+/* One explicit column and min-width:0 children: nothing inside a strip (a long readout plus the
+   offline note, the fader's scale) can widen its column past the strip's own border into the next
+   strip or off the screen. The strip is a size container so its contents adapt to its own width
+   (5-6 strips, or four on the 800x480 panel), not just to the screen's. */
+.strip {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 14px; padding: 18px; min-height: 0; min-width: 0; container: strip / inline-size;
+}
+.strip > * { min-width: 0; }
+.strip-mute-only { grid-template-rows: auto minmax(0, 1fr) auto; }
+.strip-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.strip-icon { width: 44px; height: 44px; border-radius: 14px; flex: none; display: grid; place-items: center; background: var(--well); }
+.strip-icon .icon { width: 22px; height: 22px; }
+.strip-title { min-width: 0; }
+.strip-name { font-size: var(--fs-label-lg); font-weight: 650; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip-sub { display: block; font-size: var(--fs-sub); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip-read { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; min-height: 40px; }
+.strip-read .readout { font-size: var(--fs-readout); }
+/* a narrow strip says "offline" with the icon alone (the words stay for screen readers, as on the
+   header chips); the tab bar above spells the problem out */
+@container strip (max-width: 200px) {
+  .strip .unavail-note > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .strip .unavail-note .icon { width: 20px; height: 20px; }
+}
+.strip-slider { min-height: 0; display: grid; }
+/* the scale and balance columns give way before the track does */
+.strip .slider-v {
+  --track-w: 80px; --thumb-w: 62px; --thumb-h: 42px; --side: 52px; --pad: 25px; min-height: 180px;
+  grid-template-columns: minmax(0, var(--side)) var(--track-w) minmax(0, var(--side));
+}
+.strip .mute-btn { height: 64px; }
+
+/* lights: scenes + brightness */
+.adv-lights { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 26vw, 340px); gap: 20px; height: 100%; min-height: 0; }
+.adv-lights[data-layout="scenes"] { grid-template-columns: minmax(0, 1fr); }
+.adv-lights[data-layout="levels"] { grid-template-columns: repeat(auto-fill, minmax(280px, 340px)); }
+.adv-lights:has(.adv-levels[data-count="2"]) { grid-template-columns: minmax(0, 1fr) clamp(480px, 46vw, 640px); }
+.adv-scenes { display: grid; grid-auto-rows: minmax(0, 1fr); gap: 16px; min-height: 0; }
+.adv-scenes .tiles { gap: 14px; }
+.adv-levels { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; min-height: 0; }
+/* a device group with both kinds (e.g. a console scene recall beside its strips): tiles and level
+   cards above, strips below; on short screens the tab scrolls rather than squeezing either */
+.adv-mixed {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 2fr) minmax(420px, 3fr);
+  gap: 20px; min-height: 100%;
+  padding-bottom: 12px;   /* it overflows its tab panel when it scrolls: its own room below the strips */
+}
+.adv-mixed > .adv-lights, .adv-mixed > .strips { height: auto; min-height: 0; }
+.surface-kiosk .btn.btn-resend { height: 56px; padding: 0 20px 0 16px; font-size: var(--fs-label); gap: 10px; }
+.surface-kiosk .btn.btn-resend .icon { width: 20px; height: 20px; }
+.surface-kiosk .btn.btn-resend.is-pending .icon { animation: tile-spin .9s linear infinite; }
+
+/* panel tab */
+.adv-panel-tab { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-content: start; }
+.ptab-card { display: grid; gap: 16px; align-content: start; padding: 22px; min-width: 0; }
+.ptab-card .card-title { font-size: var(--fs-title); font-weight: 650; letter-spacing: -.015em; }
+.ptab-hint { margin-top: -8px; font-size: var(--fs-sub); color: var(--text-muted); }
+.ptab-sub { margin-top: 8px; }
+.ptab-card .theme-toggle { width: 100%; }
+.ptab-card .theme-toggle[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.ptab-card .theme-toggle[aria-disabled="true"] .seg-btn { pointer-events: none; }
+.ptab-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.ptab-actions .btn[aria-busy="true"] .icon { animation: tile-spin .9s linear infinite; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 20px; font-size: var(--fs-label); }
+.kv dt { color: var(--text-muted); }
+.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dev-rows { display: grid; gap: 10px; }
+.dev-row { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: var(--radius); background: var(--well); min-width: 0; }
+.dev-icon { width: 40px; height: 40px; border-radius: 12px; flex: none; display: grid; place-items: center; background: var(--surface-2); }
+.dev-icon .icon { width: 20px; height: 20px; }
+.dev-text { min-width: 0; }
+.dev-name { display: block; font-size: var(--fs-label); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dev-sub { display: block; font-size: var(--fs-sub); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dev-sub .mono { font-size: .9em; }
+.chip.chip-sm { margin-left: auto; height: 40px; padding: 0 14px 0 11px; font-size: var(--fs-sub); flex: none; }
+.chip.chip-sm .icon { width: 18px; height: 18px; }
+.chip.chip-sm .chip-state { color: inherit; }
+.chip.chip-sm[data-status="online"] { color: var(--ok); }
+/* the shell hides "Online" in the advanced header under 1100px; the Panel tab keeps its words */
+.kiosk-shell[data-section="advanced"] .chip.chip-sm[data-status] .chip-state { display: inline; }
+
+/* ---------------------------------------------------------------- keypads (PIN sheet and /pair) */
+.keypad { --key: 84px; display: grid; grid-template-columns: repeat(3, var(--key)); grid-auto-rows: var(--key); gap: 14px 28px; }
+.key {
+  border-radius: 50%; display: grid; place-items: center; font-size: 34px; font-weight: 500; line-height: 1;
+  font-variant-numeric: tabular-nums; color: var(--text); touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  background: var(--key-bg, var(--surface-2)); border: 1px solid var(--border); box-shadow: inset 0 1px 0 var(--sheen), var(--shadow-1);
+  transition: background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), color var(--dur-fast), opacity var(--dur);
+}
+.key .icon { width: 30px; height: 30px; }
+.key:active:not([aria-disabled="true"]), .key.is-down { background: var(--key-press, var(--press)); transform: scale(.94); }
+.key-fn { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-2); }
+.key-ok { background: var(--accent); color: var(--accent-contrast); border-color: transparent; box-shadow: 0 10px 24px -12px var(--accent-glow); }
+.key-ok[aria-disabled="true"] { background: transparent; color: var(--text-faint); box-shadow: none; border-color: var(--border); }
+.key[aria-disabled="true"] { cursor: not-allowed; }
+.is-locked .key:not(.key-ok) { opacity: .38; }
+
+/* ---------------------------------------------------------------- PIN sheet */
+.pin-sheet.sheet-backdrop {
+  z-index: var(--z-sheet); padding: 24px; touch-action: manipulation;
+  /* without blur (reduced effects on slow boards, browsers without backdrop-filter) the backdrop is
+     opaque, so tile labels never show through the keypad ... */
+  background: var(--bg);
+}
+/* ... with blur it stays glassy: the blurred panel glows through, as in the design */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :root:not([data-effects="reduced"]) .pin-sheet.sheet-backdrop { background: color-mix(in oklab, var(--bg) 70%, transparent); }
+}
+.pin-sheet:focus-visible { outline: none; }
+.pin-inner { display: grid; grid-template-areas: "intro" "keys" "cancel"; justify-items: center; gap: 24px; animation: pin-rise var(--dur-slow) var(--ease-out); }
+.pin-intro { grid-area: intro; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.pin-lock {
+  width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 14px;
+  background: var(--surface-2); border: 1px solid var(--border); box-shadow: inset 0 1px 0 var(--sheen);
+}
+.pin-lock .icon { width: 26px; height: 26px; }
+.pin-title { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+.pin-sub { margin-top: 6px; font-size: var(--fs-label); color: var(--text-muted); }
+.pin-dots { display: flex; gap: 18px; margin-top: 26px; }
+.pin-dot {
+  width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--text-muted);
+  transition: background-color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
+}
+.pin-dot.on { background: var(--text); border-color: var(--text); animation: pin-pop var(--dur) var(--ease-out); }
+.pin-dots.is-error .pin-dot { border-color: var(--danger); }
+.pin-dots.is-error .pin-dot.on { background: var(--danger); }
+.pin-dots.shake { animation: pin-shake .38s var(--ease); }
+.pin-msg { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 28px; margin-top: 14px; font-size: var(--fs-label); font-weight: 600; color: var(--text-muted); }
+.pin-msg.is-error { color: var(--danger); }
+.pin-sheet.is-locked .pin-msg { color: var(--warn); }
+.pin-sheet .keypad { grid-area: keys; }
+.pin-cancel {
+  grid-area: cancel; height: 56px; min-width: 168px; padding: 0 28px; border-radius: var(--r-pill);
+  font-size: var(--fs-label); font-weight: 600; background: var(--surface); border: 1px solid var(--border); box-shadow: inset 0 1px 0 var(--sheen);
+}
+.pin-cancel:active { background: var(--press); }
+@keyframes pin-rise { from { opacity: 0; transform: translateY(14px) scale(.985); } }
+@keyframes pin-pop { 50% { transform: scale(1.25); } }
+@keyframes pin-shake { 15% { transform: translateX(-10px); } 35% { transform: translateX(9px); } 55% { transform: translateX(-6px); } 75% { transform: translateX(4px); } }
+@media (max-height: 740px) {
+  .pin-inner { grid-template-areas: "intro keys" "cancel keys"; grid-template-columns: 340px auto; column-gap: 80px; row-gap: 22px; align-items: center; }
+  .pin-intro { align-self: end; }
+  .pin-cancel { justify-self: center; align-self: start; }
+  .pin-sheet .keypad { --key: 76px; gap: 12px 22px; }
+}
+
+/* ---------------------------------------------------------------- pairing page (/pair, app shell) */
+.pair-page { display: contents; }
+.pair {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px 64px;
+  padding: 32px 36px; margin-block: auto; border-radius: var(--r-xl);
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-2);
+  -webkit-user-select: none; user-select: none; touch-action: manipulation;
+}
+.pair-intro { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.pair-icon { width: 52px; height: 52px; border-radius: 15px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); }
+.pair-icon .icon { width: 26px; height: 26px; }
+.pair-title { margin-top: 18px; font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+.pair-sub { margin-top: 8px; max-width: 42ch; font-size: var(--fs-sub); color: var(--text-muted); text-wrap: pretty; }
+.pair-path { white-space: nowrap; }
+.pair-code { display: flex; gap: 10px; margin-top: 26px; }
+.pair-digit {
+  width: 52px; height: 64px; border-radius: 14px; display: grid; place-items: center;
+  font-size: 32px; font-weight: 650; font-variant-numeric: tabular-nums;
+  background: var(--surface-2); border: 1px solid var(--border-strong);
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.pair-digit.is-next { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.pair.is-locked .pair-digit.is-next, .pair.is-busy .pair-digit.is-next { border-color: var(--border-strong); box-shadow: none; }
+.pair-msg { display: grid; gap: 6px; min-height: 28px; margin-top: 18px; font-size: var(--fs-sub); font-weight: 600; color: var(--danger); }
+.pair-msg-line { display: flex; align-items: flex-start; gap: 8px; }
+.pair-msg-line .icon { width: 18px; height: 18px; flex: none; margin-top: 2px; }
+.pair-msg-line.is-wait { color: var(--warn); }
+.pair .keypad { --key: 76px; gap: 12px 20px; }
+.pair-form { display: grid; }
+/* /pair is used on the wall panel itself (touch): the header theme toggle gets 44px targets */
+.app-shell:has(.pair-page) .app-header .theme-toggle.seg-icons .seg-btn { width: 44px; min-height: 44px; }
+.app-shell:has(.pair-page) .app-header .theme-toggle.seg-icons .seg-btn .icon { width: 20px; height: 20px; }
+@media (max-width: 760px) {
+  .pair { grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 24px 16px; }
+  .pair-intro { align-items: center; text-align: center; }
+  .pair-code { gap: 6px; }
+  .pair-digit { width: 44px; height: 56px; font-size: 28px; }
+}
+/* short landscape panels: the whole page on one screen (a kiosk shows no scrollbar), the support
+   line included; 800x480 needs the compact card and keypad too */
+@media (max-height: 620px) and (min-width: 761px) {
+  .app-shell:has(.pair-page) .app-main { padding: 12px 0; }
+  .app-shell:has(.pair-page) .app-footer { padding: 10px 24px; }
+}
+@media (max-height: 520px) and (min-width: 761px) {
+  .app-shell:has(.pair-page) .app-header { height: 56px; }
+  .app-shell:has(.pair-page) .app-main { padding: 8px 0; }
+  .pair { padding: 16px 32px; gap: 16px 56px; }
+  .pair-icon { width: 44px; height: 44px; border-radius: 13px; }
+  .pair-icon .icon { width: 22px; height: 22px; }
+  .pair-title { margin-top: 12px; font-size: 26px; }
+  .pair-sub { margin-top: 6px; }
+  .pair-code { margin-top: 18px; }
+  .pair-digit { height: 58px; }
+  .pair-msg { margin-top: 12px; }
+  .pair .keypad { --key: 68px; gap: 8px 20px; }
+}
+
+/* ---------------------------------------------------------------- overlays */
+/* offline: CSS shows the banner 1.5 s after <html data-conn="offline"> (live.js); panel.js adds
+   data-conn-lost at the same moment so the controls dim and stop taking taps. */
+.offline-banner {
+  position: fixed; left: 50%; bottom: 24px; translate: -50% 0; z-index: var(--z-banner);
+  display: none; align-items: center; gap: 12px; max-width: calc(100vw - 32px); padding: 14px 24px 14px 18px;
+  border-radius: var(--r-pill); background: var(--surface-raised); color: var(--text);
+  border: 1px solid var(--warn-line); box-shadow: var(--shadow-3); font-size: var(--fs-label); font-weight: 600;
+}
+:root[data-conn="offline"] .offline-banner { display: inline-flex; animation: banner-in var(--dur-slow) var(--ease-out) 1.5s both; }
+.offline-spinner {
+  width: 20px; height: 20px; border-radius: 50%; flex: none;
+  border: 3px solid var(--warn-soft); border-top-color: var(--warn); animation: tile-spin .9s linear infinite;
+}
+@keyframes banner-in { from { opacity: 0; translate: -50% 12px; } }
+
+/* kiosk toasts sit under the header, away from the bottom row of controls (Mute, tile labels), and
+   taps go through them to the control beneath; only their close button takes taps */
+.toasts.toasts-kiosk { top: 84px; bottom: auto; }
+.toasts-kiosk .toast { pointer-events: none; animation-name: toast-drop; }
+.toasts-kiosk .toast-close { pointer-events: auto; }
+@keyframes toast-drop { from { opacity: 0; translate: 0 -12px; } }
+:root[data-conn-lost] .kiosk-main { pointer-events: none; }
+:root[data-conn-lost] .kiosk-main > * { opacity: .45; filter: saturate(.6); transition: opacity var(--dur-slow) var(--ease), filter var(--dur-slow); }
+
+.sleep-overlay {
+  position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
+  background: #000000; color: #ffffff; cursor: none; animation: fade-in .6s ease both;
+}
+.sleep-drift { display: grid; justify-items: center; gap: 12px; translate: var(--drift-x, 0) var(--drift-y, 0); transition: translate 3s ease; }
+.sleep-clock { font-size: 104px; font-weight: 250; letter-spacing: -.03em; color: rgb(255 255 255 / .5); line-height: 1; }
+.sleep-hint { font-size: var(--fs-label); color: rgb(255 255 255 / .28); }
+
+/* burn-in: the static chrome moves a pixel or two every few minutes (idle.js sets the vars) */
+.kiosk-shell > .kiosk-header, .kiosk-shell > .kiosk-footer {
+  translate: var(--burn-x, 0px) var(--burn-y, 0px); transition: translate 2s ease;
+}
+
+/* ---------------------------------------------------------------- portrait (container queries) */
+@container kiosk (orientation: portrait) {
+  .panel-body, .panel-body[data-layout="both"]:has(.panel-levels[data-count="2"]) {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .panel-levels { grid-auto-flow: row; grid-auto-columns: auto; }
+  .volume-card { grid-template-rows: auto auto auto; }
+  .volume-card .vol-slider { display: none; }
+  .volume-card .vol-slider-h { display: block; padding: 8px 0 4px; }
+  .adv-lights, .adv-lights:has(.adv-levels[data-count="2"]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .strips { grid-template-columns: repeat(2, minmax(0, 1fr)); height: auto; }
+  .strip { min-height: 520px; }
+  .adv-panel-tab { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------------------------------------------------------------- narrow & short screens */
+@media (max-width: 1100px) {
+  .panel-body { gap: 16px; }
+  .strips { gap: 12px; }
+  .strip { padding: 16px 14px; }
+  .strip .slider-v { --side: 58px; --track-w: 64px; --thumb-w: 54px; }
+}
+@media (max-width: 900px) {
+  .adv-tabs.seg-lg .seg-btn { padding: 0 18px; }
+  .adv-panel-tab { grid-template-columns: minmax(0, 1fr); }
+  /* narrow headers (portrait panels): the countdown keeps its value, healthy chips their icon */
+  .elevation-chip .chip-state { display: none; }
+  .kiosk-shell[data-section="advanced"] .kiosk-status .chip[data-status="online"] .chip-label { display: none; }
+  .kiosk-shell[data-section="advanced"] .kiosk-status .chip[data-status="online"] { padding: 0 12px; }
+}
+/* 1024x600 and other short panels: the shell shrinks the header and drops the footer; the main page
+   keeps a slim one, so "Connected" (and the help line) stay on screen */
+@media (max-height: 700px) {
+  .kiosk-shell[data-section="advanced"] { grid-template-rows: 64px minmax(0, 1fr) 0; }
+  .kiosk-shell[data-section="main"] { grid-template-rows: 62px minmax(0, 1fr) 34px; }
+  .kiosk-shell[data-section="main"] .kiosk-footer { display: flex; height: 34px; font-size: var(--fs-sub); }
+  .kiosk-shell[data-section="main"] .kiosk-support .icon { width: 17px; height: 17px; }
+  .toasts.toasts-kiosk { top: 70px; }
+  .panel-scenes, .scenes { gap: 10px; }
+  .tiles { gap: 12px; }
+  .tile { padding: 16px 18px; border-radius: var(--r-lg); }
+  .tile-icon { width: 52px; height: 52px; }
+  .tile-icon > .icon { width: 26px; height: 26px; }
+  .tile-badge { width: 34px; height: 34px; }
+  .tile-badge .icon { width: 19px; height: 19px; }
+  .hold-ring { width: 62px; height: 62px; }
+  .tile-label { font-size: 24px; }
+  .tile-state { margin-top: 2px; font-size: var(--fs-sub); }
+  .volume-card { padding: 16px 18px; gap: 12px; }
+  .vol-read { margin-top: 2px; min-height: 0; }
+  .vol-read .readout-hero { font-size: 44px; }
+  .level-card .vol-read .readout { font-size: 34px; }
+  .vol-src { font-size: 14px; }
+  .vol-slider .slider-v { --pad: 24px; min-height: 120px; }
+  .volume-card .mute-btn { height: 60px; }
+  .lock-chip { height: 30px; font-size: 15px; }
+  .adv-bar { padding-bottom: 10px; }
+  .adv-tabs.seg-lg .seg-btn { min-height: 52px; }
+  .adv-panel { padding-bottom: 12px; }
+  .strip { gap: 10px; padding: 14px; }
+  .strip-sub { font-size: 14px; }
+  .strip-name { font-size: var(--fs-label); }
+  .strip-read { min-height: 32px; }
+  .strip-read .readout { font-size: 28px; }
+  .strip .mute-btn { height: 56px; }
+  .strip .slider-v { --pad: 24px; --thumb-h: 40px; min-height: 120px; }
+  .ptab-card { padding: 18px; gap: 12px; }
+  .kv { font-size: var(--fs-sub); gap: 8px 16px; }
+  .dev-row { padding: 9px 12px; }
+}
+
+/* short tracks (800x480): only the labels that fit — the cap, unity (when no cap sits above it),
+   −10 and −60; the lines on the track stay */
+@media (max-height: 520px) {
+  .slider-v .slider-tick { display: none; }
+  .slider-v .slider-tick.is-cap, .slider-v .slider-tick.is-unity,
+  .slider-v .slider-tick[data-at="0.5"], .slider-v .slider-tick[data-at="0.0625"] { display: flex; }
+  .slider-v .slider-scale:has(.is-cap) .slider-tick.is-unity { display: none; }
+  .slider-v[data-display="percent"] .slider-tick[data-at="1"],
+  .slider-v[data-display="percent"] .slider-tick[data-at="0"] { display: flex; }
+  .kiosk-shell[data-section="main"] { grid-template-rows: 56px minmax(0, 1fr) 30px; }
+  .kiosk-shell[data-section="main"] .kiosk-footer { height: 30px; }
+  .kiosk-shell[data-section="advanced"] { grid-template-rows: 58px minmax(0, 1fr) 0; }
+  .adv-bar { padding-bottom: 8px; gap: 8px 12px; }
+  .adv-warning { min-height: 32px; padding: 4px 12px 4px 10px; font-size: 14px; }
+  .adv-warning .icon { width: 16px; height: 16px; }
+  /* strips keep a usable fader (the page scrolls a little rather than squeezing it under Mute) and
+     still use the whole height when it is there */
+  .strips { height: auto; min-height: 100%; }
+  .strip { gap: 8px; min-height: 300px; }
+  .adv-mixed { grid-template-rows: minmax(170px, auto) minmax(300px, 1fr); gap: 12px; }
+  .strip .slider-v { min-height: 100px; }
+  .adv-lights { height: auto; min-height: 100%; }
+  .tiles { grid-auto-rows: minmax(100px, 1fr); gap: 10px; }
+  .tile { padding: 12px 14px; gap: 6px; }
+  .tile-icon { width: 44px; height: 44px; }
+  .tile-icon > .icon { width: 22px; height: 22px; }
+  .tile-badge { width: 30px; height: 30px; }
+  .hold-ring { width: 54px; height: 54px; }
+}
+
+/* 800x480 (the smallest supported panel): four strips fit side by side, each fader inside its own
+   strip. After the short-screen rules on purpose: their strip padding must not undo the narrow one.
+   (4 strips: 183px each, a 161px content box; the fader needs 46 + 56 + 46 = 148px.) */
+@media (max-width: 860px) and (orientation: landscape) {
+  .strips { grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 10px; }
+  .strips[data-count="1"] { grid-template-columns: minmax(0, 340px); }
+  .strips[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 340px)); }
+  .strip { padding: 14px 10px; }
+  .strip-icon { display: none; }
+  .strip .slider-v { --side: 46px; --track-w: 56px; --thumb-w: 48px; }
+  /* the scale fits its column: smaller labels, and the cap's lock glyph stays on the track only */
+  .strip .slider-tick { right: 6px; gap: 4px; font-size: 13px; }
+  .strip .slider-tick .icon { display: none; }
+}
+
+/* phones (an operator opening a panel page): one column that scrolls, the gear always reachable */
+@media (max-width: 600px) {
+  .kiosk-status, .kiosk-clock { display: none; }
+  .kiosk-shell { padding: 0 16px; }
+  .kiosk-brand { min-width: 6rem; }
+  .kiosk-exit .btn { padding: 0 16px; }
+  .kiosk-exit .btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .panel-body, .panel-body[data-layout="both"]:has(.panel-levels[data-count="2"]) {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: none; height: auto;
+  }
+  .panel-scenes { container-type: normal; grid-auto-rows: auto; }
+  .tiles { --cols: 1; grid-auto-rows: minmax(88px, auto); }
+  .tiles[data-count="4"], .tiles[data-count="6"], .tiles[data-count="8"] { --cols: 2; }
+  .tile { min-width: 0; padding: 16px; }
+  .tile-label { font-size: 22px; }
+  .panel-levels { grid-auto-flow: row; }
+  .volume-card { min-height: 520px; }
+  .adv-bar { flex-direction: column; align-items: stretch; }
+  .adv-tabs.seg-lg .seg-btn { padding: 0 12px; }
+  .adv-lights, .adv-lights:has(.adv-levels[data-count="2"]) { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .adv-scenes { container-type: normal; }
+  .strips, .strips[data-count] { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .strip { min-height: 460px; }
+}
+
+/* ---------------------------------------------------------------- translucency: an enhancement only */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :root:not([data-effects="reduced"]) .offline-banner,
+  :root:not([data-effects="reduced"]) .adv-warning {
+    -webkit-backdrop-filter: blur(var(--chip-blur));
+    backdrop-filter: blur(var(--chip-blur));
+  }
+}
+:root[data-effects="reduced"] .tile.is-pending,
+:root[data-effects="reduced"] .tile.is-pending .tile-badge { animation-duration: 2.2s; }

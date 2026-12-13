@@ -1,0 +1,33 @@
+#!/bin/sh
+# The automation-server command line for administrators on the server host.
+#
+# deploy/install.sh installs this as /usr/local/bin/automation-server. It runs the real CLI from the
+# service's virtualenv, as the service user, against the service's data directory, so files it creates
+# (users, PINs, pairing codes, backups, exports) stay owned by the service and readable by it:
+#
+#   automation-server user create alice --role admin
+#   automation-server pin set
+#   automation-server panel pair-code main
+#   automation-server check
+#
+# Run it as root (runuser, part of util-linux) or through sudo (sudo is not installed on every Debian).
+# The three values below are rewritten by install.sh, which also reads them back on its next run.
+PREFIX=/opt/automation-server
+DATA_DIR=/var/lib/automation-server
+SERVICE_USER=automation
+
+CLI="$PREFIX/.venv/bin/automation-server"
+[ -x "$CLI" ] || { echo "automation-server: $CLI is missing; run deploy/install.sh" >&2; exit 1; }
+cd / || exit 1
+
+if [ "$(id -un)" = "$SERVICE_USER" ]; then
+    exec "$CLI" --data-dir "$DATA_DIR" "$@"
+fi
+if [ "$(id -u)" -eq 0 ]; then
+    exec runuser -u "$SERVICE_USER" -- "$CLI" --data-dir "$DATA_DIR" "$@"
+fi
+if ! command -v sudo >/dev/null 2>&1; then
+    echo "automation-server: run this as root (or install sudo); it runs as '$SERVICE_USER'" >&2
+    exit 1
+fi
+exec sudo -u "$SERVICE_USER" -- "$CLI" --data-dir "$DATA_DIR" "$@"

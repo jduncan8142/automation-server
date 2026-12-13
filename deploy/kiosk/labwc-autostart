@@ -1,0 +1,10 @@
+# >>> panel-kiosk >>>
+# Wall-panel kiosk: lines between these markers are managed by install-kiosk.sh (it replaces them on
+# every run and leaves the rest of ~/.config/labwc/autostart alone).
+#
+# Optional OS-level screen blanking. The panel page dims itself after panel.dim_after_s (2 min by
+# default) and the dim overlay swallows the waking tap; blank the backlight much later than that.
+# install-kiosk.sh --blank-after SECONDS enables this line (needs the swayidle and wlopm packages).
+#swayidle -w timeout 1800 'wlopm --off \*' resume 'wlopm --on \*' &
+/usr/local/bin/panel-kiosk &
+# <<< panel-kiosk <<<

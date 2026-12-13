@@ -1,0 +1,39 @@
+# Sample site: a fictional "Riverside Hall" gym with QLC+ lighting and an X32, a worked example of a
+# site pack (copied into the data dir by `automation-server init --from examples/sample-site`).
+# Every address is an RFC 5737 documentation address (192.0.2.0/24): replace them with the site's own.
+# A real site keeps its pack in its own (usually private) repository. Restart the service after editing.
+# Environment variables override any value: AUTOMATION_<SECTION>__<KEY>, e.g. AUTOMATION_SERVER__PORT=8080.
+
+[server]
+host = "0.0.0.0"                # listen on the AV VLAN
+port = 8000
+https = false                   # plain HTTP on the isolated AV VLAN (open decision 9)
+# Host header allowlist (DNS-rebinding defence): every name/IP kiosks and admins use. EDIT ME.
+allowed_hosts = ["localhost", "127.0.0.1", "192.0.2.20", "control.local"]
+trusted_origins = []
+
+[brand]
+org_name = "Riverside Hall"
+product_name = "Riverside Control"
+short_name = "Riverside"
+accent = "#3f6e8c"              # EDIT ME: placeholder slate blue until the site's brand colour is chosen
+# accent_dark = "#7fa9c6"       # optional lighter variant for dark mode
+# logo = "brand/logo.svg"       # files supplied by the site; see brand/README.md
+# logo_dark = "brand/logo-dark.svg"
+# favicon = "brand/favicon.svg"
+support_text = "Need help? Contact the AV team."
+
+[security]
+session_idle_minutes = 30
+session_absolute_hours = 12
+argon2_profile = "auto"         # OWASP-minimum Argon2id on a Raspberry Pi
+setup_page = true
+# Restrict /login, /setup, /admin, /api and /ws/admin to wired/AV networks (empty = unrestricted).
+# Over plain HTTP this keeps admin passwords off shared Wi-Fi; kiosk pages are not affected.
+# EDIT ME: the subnet(s) admin laptops use, never the guest Wi-Fi. 127.0.0.1 keeps an SSH tunnel working.
+admin_cidrs = ["127.0.0.1/32", "192.0.2.0/26"]
+# Only accept pairing codes (POST /pair) from the kiosks' network (empty = any address).
+pair_cidrs = []                 # e.g. ["192.0.2.128/25"]
+
+[seed]
+path = "seed.toml"

@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.venv-*/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Instance data (secrets, DB, brand assets live outside the code): the dev default ./instance and the
+# white-label runbook's ./instance-<site> (`automation-server --data-dir ./instance-<site> init ...`).
+# The patterns below also keep secrets and databases out of a data dir pointed anywhere else in the repo.
+instance/
+/instance-*/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.db.partial
+.*.partial
+secrets/
+**/secrets/
+backups/
+**/backups/
+session_key
+pin_pepper
+setup_token
+qlc_web_password
+.sesskey
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.directory
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Claude Code transient and per-user settings
+.claude/worktrees/
+.claude/settings.local.json

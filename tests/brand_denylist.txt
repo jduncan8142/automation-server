@@ -1,0 +1,53 @@
+# White-label denylist (architecture §10.4), read by tests/test_white_label.py.
+#
+# Terms that must never appear in the files that ship to every organisation: src/ and deploy/
+# (examples/ and docs/ are not scanned). Each entry is the SHA-256 hex digest of a normalised term.
+# Normalised means: lowercase, split into words of [a-z0-9]+, joined with single spaces ("Riverside  Hall"
+# and "riverside-hall" are both "riverside hall"); a dotted number such as an address prefix stays one
+# word ("192.0.2"). The test splits every line of a scanned file into words the same way (once as
+# written, once with camelCase split: "isGymOpen" -> "is gym open"), hashes every run of 1 to 4
+# consecutive words and every dotted number with its leading parts ("192.0.2.5" -> "192.0",
+# "192.0.2", "192.0.2.5"), and fails on a digest listed here, naming the file, line and words.
+#
+# A digest is NOT a secret. It keeps a term from being read by accident, but anyone who can guess the
+# term can confirm the guess with one hash, and short names, codes and address prefixes are easy to
+# guess. So this public list holds only terms that may be public (the sample site's, the research
+# codename). An organisation that must not be named here, or whose network layout must stay private,
+# keeps its terms in its own private site repository and supplies them through BRAND_DENYLIST_EXTRA in
+# that repository's CI (docs/runbooks/white-label.md section 6).
+#
+# Matching is by whole words: "gym" catches "gym_lights", "GYM_PANEL" and "gym.volume" but not
+# "gymnasium". Add a joined spelling ("riversidehall") as its own entry when it should be caught too.
+#
+# To add a term, print its digest with
+#   python -c 'import hashlib,re,sys; print(hashlib.sha256(" ".join(re.findall(r"[0-9]+(?:\.[0-9]+)+|[a-z0-9]+", sys.argv[1].lower())).encode()).hexdigest())' "Org Name"
+# and add the line with a comment that says what it guards. Blank lines and lines starting with "#" are
+# ignored; every other line must be exactly 64 lowercase hex digits.
+
+# The research prototypes' codename (cookies, env vars and an entry-point group named after it), which
+# code copied from docs/research/ would bring along.
+972e87d4558c77b364dd2257aec59214b50390794626920a6e2252bf93e03b78
+
+# The sample site's organisation and product names (examples/sample-site/config.toml [brand]): the
+# shared first word, and the joined spellings of both names.
+12aea5f4cd614e6bbcdd214c0e2286e75d62d5c6c348096d56b8bd20393226d8
+d03280eca83e205c8344da70f97743e7e4dfd90b7a8880830fdefe52816612c2
+d4ec2196d3e63a50869e7c6c34aef724b6162d6be0771f14857ffe69ba017174
+
+# The sample site's accent colour (examples/sample-site/config.toml [brand] accent), as "#rrggbb",
+# "#rrggbbff" (with alpha) and "0xrrggbb". tests/test_white_label.py fails when a site pack's accent is
+# not covered by this list.
+2714d9603ab44867eb2c0a14407617e387fc16759c52998dccb1b61c969b6311
+f1e5bb6e0744e14a5caf674b256b6a5e41c4c18f2409f0938bd1564731d8e8fb
+0bf8c50fcdad9cbb1424f664a7374704d4ca065a6286ff783eb85c07192619f6
+
+# The sample site is a gym; neutral code says "room", "main" or "panel" instead ("gym", "gym_lights",
+# "GYM_PANEL", "gym.volume", "isGymOpen"; never "gymnasium").
+e326cff641fb950a5bdb458e0d52ec6809f041c1618e70bfd22dd61165882aad
+
+# ...and its scene names ("Half Court", "full-court", "halfcourt", "fullcourt"): neutral samples say
+# "Half room".
+3438d6672be682f350462f3a8d4d36f6c0453558b5324c9bf065ea9109cb3642
+9377096ffacbc83ef22d4aee0848a62e14a7e53db888cdf6365afe0c618c9dda
+f4153bdc411a0061dc9aa551672e9afb487958417672100180f8c740f2843062
+8d1c112efb097a44f93cc65a6802f1d7f84cca45c6ab565888988828d55bd320

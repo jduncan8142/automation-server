@@ -1,0 +1,22 @@
+# Optional local hooks: `uvx pre-commit install`. CI runs the same ruff checks.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 38bfb07c0c64c304f47eb52090f8288150c77730  # frozen: v0.17.1
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: check-toml
+      - id: detect-private-key
+      - id: check-added-large-files
+      - id: end-of-file-fixer
+  - repo: local
+    hooks:
+      - id: forbid-instance-secrets
+        name: forbid committing instance secrets or databases
+        language: fail
+        entry: "instance secrets/DB files must never be committed (see .gitignore)"
+        files: '(^|/)(secrets/|backups/)|(^|/)(session_key|pin_pepper|setup_token|qlc_web_password)$|\.db(-wal|-shm|\.partial)?$'

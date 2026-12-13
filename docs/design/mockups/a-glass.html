@@ -1,0 +1,1488 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Control Panel · Glass</title>
+<style>
+/* =====================================================================
+   Mockup A · "Glass" — white-label AV control UI
+   Tokens follow architecture §10.1: semantic light-dark() pairs on :root,
+   data-theme on <html> = light | dark | system. One brand accent input.
+   ===================================================================== */
+
+@property --pos  { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --hold { syntax: '<number>'; inherits: true; initial-value: 0; }
+
+:root {
+  color-scheme: light dark;
+
+  /* ---- brand inputs (generated /brand/theme.css in production) ---- */
+  --brand-accent: #2F6FEB;
+  --accent-contrast: #FFFFFF;          /* server picks black/white by WCAG */
+  --brand-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+
+  /* ---- accent family, all derived from the single brand accent ---- */
+  --accent:      var(--brand-accent);
+  --accent-hi:   color-mix(in oklab, var(--accent), #fff 16%);
+  --accent-lo:   color-mix(in oklab, var(--accent), #000 20%);
+  --accent-ink:  light-dark(color-mix(in oklab, var(--accent) 84%, #000), color-mix(in oklab, var(--accent) 60%, #fff));
+  --accent-soft: light-dark(color-mix(in oklab, var(--accent) 12%, transparent), color-mix(in oklab, var(--accent) 22%, transparent));
+  --accent-glow: light-dark(color-mix(in oklab, var(--accent) 40%, transparent), color-mix(in oklab, var(--accent) 62%, transparent));
+
+  /* ---- surfaces ---- */
+  --bg:            light-dark(#ECEEF2, #0B0D12);
+  --bg-tint:       light-dark(#E3E7EE, #10131C);
+  --glass:         light-dark(rgb(255 255 255 / .72), rgb(255 255 255 / .045));
+  --glass-2:       light-dark(rgb(255 255 255 / .94), rgb(255 255 255 / .085));
+  --glass-strong:  light-dark(rgb(250 251 253 / .86), rgb(22 25 33 / .78));
+  --card:          light-dark(#FFFFFF, #13161D);
+  --card-2:        light-dark(#F6F7F9, #181B24);
+  --admin-bg:      light-dark(#F3F4F7, #0C0E13);
+  --well:          light-dark(rgb(15 23 42 / .06), rgb(255 255 255 / .065));
+  --well-2:        light-dark(rgb(15 23 42 / .11), rgb(255 255 255 / .12));
+  --hover:         light-dark(rgb(15 23 42 / .045), rgb(255 255 255 / .055));
+  --press:         light-dark(rgb(15 23 42 / .10), rgb(255 255 255 / .13));
+  --seg-on:        light-dark(#FFFFFF, rgb(255 255 255 / .14));
+  --key-bg:        light-dark(rgb(255 255 255 / .86), rgb(255 255 255 / .085));
+  --key-press:     light-dark(rgb(15 23 42 / .12), rgb(255 255 255 / .24));
+  --border:        light-dark(rgb(15 23 42 / .09), rgb(255 255 255 / .075));
+  --border-strong: light-dark(rgb(15 23 42 / .16), rgb(255 255 255 / .15));
+  --sheen:         light-dark(rgb(255 255 255 / .95), rgb(255 255 255 / .07));
+
+  /* ---- text ---- */
+  --text:       light-dark(#0E1116, #F3F5F8);
+  --text-2:     light-dark(#2D333C, #D5DAE2);
+  --text-muted: light-dark(#59616F, #9CA4B3);
+  --text-faint: light-dark(#868F9E, #6A7282);
+
+  /* ---- status (always paired with an icon + word) ---- */
+  --ok:          light-dark(#0D7F55, #3DD68C);
+  --warn:        light-dark(#A85507, #F5B544);
+  --danger:      light-dark(#C92A36, #FF6B6E);
+  --danger-fill: light-dark(#D42F3C, #D63842);
+  --ok-soft:     color-mix(in oklab, var(--ok) 13%, transparent);
+  --warn-soft:   color-mix(in oklab, var(--warn) 15%, transparent);
+  --danger-soft: color-mix(in oklab, var(--danger) 13%, transparent);
+
+  /* ---- elevation ---- */
+  --shadow-c:  light-dark(rgb(22 28 45 / .16), rgb(0 0 0 / .55));
+  --shadow-c2: light-dark(rgb(22 28 45 / .06), rgb(0 0 0 / .32));
+  --shadow-1: 0 1px 2px var(--shadow-c2);
+  --shadow-2: 0 1px 2px var(--shadow-c2), 0 14px 34px -18px var(--shadow-c);
+  --shadow-3: 0 2px 6px var(--shadow-c2), 0 32px 64px -28px var(--shadow-c);
+
+  /* ---- type scale ---- */
+  --font: var(--brand-font);
+  --fs-meta: 13px;     /* admin meta only */
+  --fs-body: 15px;     /* admin body */
+  --fs-sub: 16px;      /* panel secondary captions */
+  --fs-label: 18px;    /* panel minimum label */
+  --fs-label-lg: 20px;
+  --fs-title: 22px;
+  --fs-tile: 30px;
+  --fs-head: 30px;
+  --fs-readout: 34px;
+  --fs-hero: 60px;
+
+  /* ---- shape & spacing ---- */
+  --r-xs: 8px; --r-sm: 12px; --radius: 18px; --r-lg: 24px; --r-xl: 30px; --r-pill: 999px;
+  --tap-min: 56px; --gap: 12px; --gap-lg: 20px;
+
+  /* ---- motion ---- */
+  --dur-fast: 120ms; --dur: 150ms; --dur-slow: 180ms;
+  --ease: cubic-bezier(.2, .75, .25, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* ---------------------------------------------------------------- base */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: var(--font); color: var(--text); background: var(--bg);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  overflow: hidden; line-height: 1.3;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+h1, h2, h3, h4, p, dl, dd, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.tnum { font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+/* =============================================== mockup switcher (outside design) */
+.mock-bar {
+  position: fixed; inset: 0 0 auto 0; height: 32px; z-index: 100;
+  display: flex; align-items: center; gap: 14px; padding: 0 12px;
+  background: #0E1014; border-bottom: 1px solid #23262E; color: #9AA1AD;
+  font: 500 12px/1 ui-sans-serif, system-ui, sans-serif; color-scheme: dark;
+}
+.mock-bar .mb-name { color: #E7EAF0; font-weight: 650; letter-spacing: .02em; white-space: nowrap; }
+.mock-bar .mb-group { display: flex; align-items: center; gap: 6px; }
+.mock-bar .mb-k { color: #6C7380; text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
+.mock-bar .mb-seg { display: flex; padding: 2px; gap: 2px; background: #1A1D24; border-radius: 7px; }
+.mock-bar .mb-seg button { height: 22px; padding: 0 9px; border-radius: 5px; color: #A9B0BC; font-size: 12px; }
+.mock-bar .mb-seg button:hover { color: #fff; }
+.mock-bar .mb-seg button[aria-pressed="true"] { background: #343A46; color: #fff; }
+.mock-bar .mb-sw { width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; box-shadow: 0 0 0 1px #2B2F38; }
+.mock-bar .mb-sw[aria-pressed="true"] { border-color: #0E1014; box-shadow: 0 0 0 2px #E7EAF0; }
+.mock-bar .mb-spacer { flex: 1; }
+.mock-bar .mb-hint { color: #6C7380; white-space: nowrap; }
+.mock-bar .mb-hint b { color: #A9B0BC; font-weight: 600; }
+.mock-bar :focus-visible { outline: 2px solid #7EA6F3; outline-offset: 1px; }
+@media (max-width: 1100px) { .mock-bar .mb-k, .mock-bar .mb-hint .opt { display: none; } }
+
+/* ======================================================== stage */
+.stage {
+  position: fixed; inset: 32px 0 0 0; overflow: hidden;
+  background:
+    radial-gradient(1000px 560px at 6% -14%, color-mix(in oklab, var(--accent) 15%, transparent), transparent 66%),
+    radial-gradient(820px 620px at 108% 114%, light-dark(rgb(140 150 190 / .20), rgb(92 104 168 / .13)), transparent 62%),
+    linear-gradient(180deg, var(--bg), var(--bg-tint));
+}
+.screen { position: absolute; inset: 0; }
+
+/* ======================================================== shared kiosk pieces */
+.kiosk {
+  display: grid; grid-template-rows: 76px minmax(0, 1fr) auto; padding: 0 28px;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  overscroll-behavior: none; touch-action: pan-x pan-y;
+}
+.k-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.k-brand { display: flex; align-items: center; gap: 14px; margin-right: auto; min-width: 0; }
+.logo {
+  width: 44px; height: 44px; border-radius: 13px; flex: none; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(145deg, var(--accent-hi), var(--accent-lo));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .28), 0 8px 18px -8px var(--accent-glow);
+}
+.logo svg { width: 26px; height: 26px; }
+.k-title { font-size: var(--fs-head); font-weight: 700; letter-spacing: -.022em; white-space: nowrap; }
+.k-title .sep { color: var(--text-faint); font-weight: 400; margin: 0 .28em; }
+.k-title .sub { color: var(--text-muted); font-weight: 600; }
+.k-status { display: flex; gap: 10px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 9px; height: 44px; padding: 0 16px 0 13px;
+  border-radius: var(--r-pill); background: var(--glass); border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--sheen); font-size: var(--fs-label); white-space: nowrap;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur);
+}
+.chip .i { width: 20px; height: 20px; stroke-width: 2.2; }
+.chip b { font-weight: 600; }
+.chip .chip-state { color: var(--text-muted); }
+.chip.ok .i { color: var(--ok); }
+.chip.warn { background: color-mix(in oklab, var(--warn) 10%, var(--glass)); border-color: color-mix(in oklab, var(--warn) 34%, transparent); }
+.chip.warn .i, .chip.warn .chip-state { color: var(--warn); }
+.chip.timer .i { color: var(--accent-ink); }
+.chip.timer b { font-variant-numeric: tabular-nums; min-width: 2.6em; }
+.chip.timer.low { background: color-mix(in oklab, var(--warn) 10%, var(--glass)); border-color: color-mix(in oklab, var(--warn) 34%, transparent); }
+.chip.timer.low .i { color: var(--warn); }
+.k-clock { font-size: 22px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; color: var(--text-2); padding: 0 6px 0 8px; white-space: nowrap; }
+
+.icon-btn {
+  width: 56px; height: 56px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  background: var(--glass); border: 1px solid var(--border); box-shadow: inset 0 1px 0 var(--sheen), var(--shadow-1);
+  transition: background-color var(--dur) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.icon-btn .i { width: 26px; height: 26px; }
+.icon-btn:active { transform: scale(.94); background: var(--press); }
+
+.btn {
+  height: 56px; padding: 0 22px; border-radius: var(--r-pill); display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  font-size: var(--fs-label); font-weight: 600; white-space: nowrap;
+  background: var(--glass); border: 1px solid var(--border); box-shadow: inset 0 1px 0 var(--sheen), var(--shadow-1);
+  transition: background-color var(--dur) var(--ease), transform var(--dur-fast) var(--ease), color var(--dur);
+}
+.btn .i { width: 22px; height: 22px; }
+.btn:active { transform: scale(.97); background: var(--press); }
+.btn-solid { background: var(--text); color: var(--bg); border-color: transparent; box-shadow: var(--shadow-2); }
+.btn-solid:active { background: var(--text-2); }
+
+.card-glass {
+  background: var(--glass); border: 1px solid var(--border); border-radius: var(--r-xl);
+  box-shadow: inset 0 1px 0 var(--sheen), var(--shadow-2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.15); backdrop-filter: blur(22px) saturate(1.15);
+}
+
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 4px; min-height: 30px; }
+.sec-head h2, .card-title { font-size: var(--fs-title); font-weight: 650; letter-spacing: -.015em; }
+.sec-note { font-size: var(--fs-sub); color: var(--text-muted); }
+
+/* ---------------------------------------------------------------- scene tiles */
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(96px, 1fr); gap: 16px; min-height: 0; }
+.tile {
+  position: relative; isolation: isolate; overflow: hidden; min-width: 120px; min-height: 96px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  padding: 22px 22px 20px; border-radius: var(--r-lg); text-align: left; color: var(--text);
+  background: linear-gradient(180deg, light-dark(rgb(255 255 255 / .94), rgb(255 255 255 / .075)), light-dark(rgb(255 255 255 / .74), rgb(255 255 255 / .035)));
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--sheen), var(--shadow-2);
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-slow) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+/* the accent layer fades in rather than snapping */
+.tile::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity var(--dur-slow) var(--ease);
+  background:
+    radial-gradient(120% 90% at 18% 0%, rgb(255 255 255 / .22), transparent 55%),
+    linear-gradient(155deg, var(--accent-hi) 0%, var(--accent) 52%, var(--accent-lo) 100%);
+}
+.tile:active { transform: scale(.97); transition-duration: 90ms; }
+.tile-top { display: flex; align-items: flex-start; justify-content: space-between; }
+.tile-icon {
+  position: relative; width: 64px; height: 64px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  background: var(--well); color: var(--text); transition: background-color var(--dur) var(--ease), color var(--dur);
+}
+.tile-icon > .i { width: 32px; height: 32px; }
+.tile-badge {
+  width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  background: #fff; color: var(--accent-lo); box-shadow: 0 4px 12px -4px rgb(0 0 0 / .35);
+  opacity: 0; transform: scale(.5); transition: opacity var(--dur) var(--ease), transform var(--dur-slow) var(--ease-out);
+}
+.tile-badge .i { width: 22px; height: 22px; stroke-width: 3; }
+.tile-label { display: block; font-size: var(--fs-tile); font-weight: 680; letter-spacing: -.02em; line-height: 1.1; }
+.tile-state { display: flex; align-items: center; gap: 6px; min-height: 1.35em; margin-top: 6px; font-size: var(--fs-label); color: var(--text-muted); transition: color var(--dur); }
+
+.tile.is-active { color: var(--accent-contrast); border-color: color-mix(in oklab, var(--accent-hi) 70%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .28), 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent),
+              0 20px 46px -16px var(--accent-glow), 0 0 90px -26px var(--accent-glow); }
+.tile.is-active::after { opacity: 1; }
+.tile.is-active .tile-icon { background: rgb(255 255 255 / .95); color: var(--accent-lo); }
+.tile.is-active .tile-badge { opacity: 1; transform: none; }
+.tile.is-active .tile-state { color: color-mix(in oklab, var(--accent-contrast) 88%, transparent); font-weight: 600; }
+
+.tile.is-pending { box-shadow: inset 0 1px 0 var(--sheen), 0 0 0 2px var(--accent-ink), var(--shadow-2); animation: pend 1.1s ease-in-out infinite; }
+.tile.is-pending .tile-badge { opacity: 1; transform: none; background: transparent; box-shadow: none; border: 3px solid var(--well-2); border-top-color: var(--accent-ink); animation: spin .8s linear infinite; }
+.tile.is-pending .tile-badge .i { display: none; }
+.tile.is-pending .tile-state { color: var(--accent-ink); }
+.tile.nudge { animation: nudge .32s var(--ease); }
+@keyframes pend { 50% { box-shadow: inset 0 1px 0 var(--sheen), 0 0 0 2px color-mix(in oklab, var(--accent-ink) 30%, transparent), var(--shadow-2); } }
+@keyframes spin { to { transform: rotate(1turn); } }
+@keyframes nudge { 30% { transform: scale(.985); } 65% { transform: scale(1.012); } }
+
+/* hold-to-confirm (Off) — progress is functional, driven by rAF so it also shows with reduced motion */
+.hold-ring { position: absolute; inset: -5px; width: 74px; height: 74px; transform: rotate(-90deg); pointer-events: none; opacity: 0; transition: opacity var(--dur-fast); }
+.hold-ring circle { fill: none; stroke: var(--text); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: calc(100 - var(--hold) * 100); }
+.hold-fill { position: absolute; inset: 0; z-index: -1; background: var(--well); transform-origin: left center; transform: scaleX(var(--hold)); pointer-events: none; }
+.tile.is-holding .hold-ring { opacity: 1; }
+.tile.is-holding { transform: scale(.985); }
+.tile.is-active .hold-ring circle { stroke: var(--accent-lo); }
+
+/* ---------------------------------------------------------------- custom fader (role=slider, relative drag) */
+.fader {
+  --pad: 26px; --track-w: 100px; --thumb-w: 76px; --thumb-h: 44px; --side: 60px;
+  position: relative; display: grid; grid-template-columns: var(--side) var(--track-w) var(--side); justify-content: center;
+  height: 100%; min-height: 0; touch-action: none; cursor: grab; border-radius: 32px;
+  transition: --pos var(--dur) var(--ease);
+}
+.fader.is-dragging { transition: none; cursor: grabbing; }
+.fader:focus-visible { outline: none; }
+.fader:focus-visible .fader-track { outline: 3px solid var(--accent-ink); outline-offset: 4px; }
+.fader-track { position: relative; grid-column: 2; border-radius: 32px; }
+.fader-clip {
+  position: absolute; inset: 0; overflow: hidden; border-radius: inherit; background: var(--well);
+  box-shadow: inset 0 1px 3px light-dark(rgb(15 23 42 / .08), rgb(0 0 0 / .4)), inset 0 0 0 1px var(--border);
+  transition: opacity var(--dur) var(--ease);
+}
+.fader-fill {
+  position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--pad) + var(--pos) * (100% - 2 * var(--pad)));
+  background: linear-gradient(to top, var(--accent-lo), var(--accent) 55%, var(--accent-hi));
+  box-shadow: 0 -10px 30px -6px var(--accent-glow);
+}
+.fader-lock {
+  position: absolute; left: 0; right: 0; top: 0; bottom: calc(var(--pad) + var(--cap) * (100% - 2 * var(--pad)));
+  display: grid; place-items: center; color: var(--text-faint);
+  background: repeating-linear-gradient(-45deg, light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .06)) 0 2px, transparent 2px 9px);
+}
+.fader-lock .i { width: 20px; height: 20px; }
+.fader.hit-cap .fader-lock { animation: capflash .55s var(--ease); }
+@keyframes capflash { 25% { background-color: var(--warn-soft); color: var(--warn); } }
+.tl { position: absolute; left: 0; right: 0; height: 2px; bottom: calc(var(--pad) + var(--at) * (100% - 2 * var(--pad))); translate: 0 50%;
+  background: light-dark(rgb(15 23 42 / .32), rgb(255 255 255 / .38)); pointer-events: none; }
+.tl.unity { height: 1px; left: 18%; right: 18%; opacity: .8; }
+.fader-thumb {
+  position: absolute; left: 50%; bottom: calc(var(--pad) + var(--pos) * (100% - 2 * var(--pad)));
+  width: var(--thumb-w); height: var(--thumb-h); translate: -50% 50%; border-radius: 15px; display: grid; place-items: center;
+  background: linear-gradient(180deg, #FFFFFF, #ECEFF4);
+  box-shadow: inset 0 1px 0 #fff, 0 10px 22px -8px rgb(0 0 0 / .55), 0 0 0 1px rgb(15 23 42 / .08);
+  transition: scale var(--dur-fast) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.fader-thumb::before { content: ""; width: 26px; height: 7px; border-top: 2px solid rgb(15 23 42 / .22); border-bottom: 2px solid rgb(15 23 42 / .22); }
+.fader.is-touching .fader-thumb { scale: 1.06; box-shadow: inset 0 1px 0 #fff, 0 14px 28px -8px rgb(0 0 0 / .6), 0 0 0 4px var(--accent-soft); }
+.fader-scale { grid-column: 1; position: relative; pointer-events: none; }
+.tk {
+  position: absolute; right: 10px; bottom: calc(var(--pad) + var(--at) * (100% - 2 * var(--pad))); translate: 0 50%;
+  display: flex; align-items: center; gap: 5px; white-space: nowrap;
+  font-size: 15px; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums;
+}
+.tk::after { content: ""; width: 6px; height: 2px; border-radius: 1px; background: currentColor; opacity: .55; }
+.tk.cap, .tk.unity { color: var(--text); font-weight: 650; }
+.tk .i { width: 13px; height: 13px; stroke-width: 2.4; }
+.fader.is-muted .fader-clip { opacity: .55; }
+.fader.is-muted .fader-fill { background: light-dark(rgb(15 23 42 / .2), rgb(255 255 255 / .2)); box-shadow: none; }
+
+/* horizontal variant (admin, portrait) */
+.fader[data-orient="h"] { --pad: 18px; --thumb-w: 30px; --thumb-h: 30px; grid-template-columns: 1fr; height: 40px; border-radius: 20px; }
+.fader[data-orient="h"] .fader-track { grid-column: 1; border-radius: 20px; }
+.fader[data-orient="h"] .fader-fill { top: 0; bottom: 0; right: auto; height: auto; width: calc(var(--pad) + var(--pos) * (100% - 2 * var(--pad))); background: linear-gradient(to right, var(--accent-lo), var(--accent) 60%, var(--accent-hi)); box-shadow: none; }
+.fader[data-orient="h"] .fader-thumb { bottom: auto; top: 50%; left: calc(var(--pad) + var(--pos) * (100% - 2 * var(--pad))); translate: -50% -50%; border-radius: 50%; }
+.fader[data-orient="h"] .fader-thumb::before { display: none; }
+.fader[data-orient="h"] .fader-lock { top: 0; bottom: 0; right: 0; left: calc(var(--pad) + var(--cap) * (100% - 2 * var(--pad))); }
+.fader[data-orient="h"] .tl { top: 0; bottom: 0; height: auto; width: 2px; left: calc(var(--pad) + var(--at) * (100% - 2 * var(--pad))); right: auto; translate: -50% 0; }
+.fader[data-orient="h"] .tl.unity { top: 22%; bottom: 22%; width: 1px; }
+
+/* ---------------------------------------------------------------- readouts & mute */
+.readout { display: flex; align-items: baseline; gap: 6px; font-weight: 650; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1.05; white-space: nowrap; transition: color var(--dur) var(--ease); }
+.readout .u { font-size: .42em; font-weight: 600; letter-spacing: 0; color: var(--text-muted); }
+.readout .u.pct { margin-left: -4px; }
+.is-dragging-ctx .readout { color: var(--accent-ink); }
+.mute-btn {
+  width: 100%; height: 72px; border-radius: 20px; display: flex; align-items: center; justify-content: center; gap: 12px;
+  font-size: var(--fs-label-lg); font-weight: 650; color: var(--text);
+  background: var(--glass-2); border: 1px solid var(--border); box-shadow: inset 0 1px 0 var(--sheen), var(--shadow-1);
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), box-shadow var(--dur-slow) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.mute-btn .i { width: 26px; height: 26px; }
+.mute-btn:active { transform: scale(.97); }
+.mute-btn.is-muted {
+  background: var(--danger-fill); color: #fff; border-color: transparent; letter-spacing: .07em;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .2), 0 14px 30px -14px color-mix(in oklab, var(--danger-fill) 80%, transparent);
+}
+
+/* ======================================================== screen 1: panel main */
+.k-body { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 29vw, 380px); gap: 20px; min-height: 0; padding: 2px 0 8px; }
+.k-lights { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; }
+.k-volume { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 16px; padding: 22px; min-height: 0; }
+.vol-head .row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.vol-head .src { font-size: var(--fs-sub); color: var(--text-muted); }
+.vol-head .readout { font-size: var(--fs-hero); margin-top: 8px; }
+.k-volume.is-muted .readout { color: var(--text-muted); }
+.k-foot { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 4px; font-size: var(--fs-label); color: var(--text-muted); }
+.k-foot .i { width: 20px; height: 20px; }
+
+/* ======================================================== screen 2: advanced */
+.adv { grid-template-rows: 76px auto minmax(0, 1fr); }
+.adv-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 2px 0 16px; }
+.seg {
+  display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px;
+  border-radius: var(--r-pill); background: var(--well); border: 1px solid var(--border);
+}
+.seg > button {
+  height: 48px; padding: 0 26px; border-radius: var(--r-pill); display: flex; align-items: center; justify-content: center; gap: 10px;
+  font-size: var(--fs-label); font-weight: 600; color: var(--text-muted); white-space: nowrap;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.seg > button .i { width: 22px; height: 22px; }
+.seg > button:hover { color: var(--text); }
+.seg > button[aria-selected="true"], .seg > button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); box-shadow: inset 0 1px 0 var(--sheen), var(--shadow-1); }
+.adv-panel { min-height: 0; padding-bottom: 22px; }
+.strips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; height: 100%; }
+.strip { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 14px; padding: 18px; min-height: 0; min-width: 0; }
+.strip-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.strip-icon { width: 44px; height: 44px; border-radius: 14px; flex: none; display: grid; place-items: center; background: var(--well); }
+.strip-icon .i { width: 22px; height: 22px; }
+.strip-name { font-size: var(--fs-label-lg); font-weight: 650; letter-spacing: -.01em; }
+.strip-sub { font-size: var(--fs-sub); color: var(--text-muted); white-space: nowrap; }
+.strip-read { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-height: 40px; }
+.strip .readout { font-size: var(--fs-readout); }
+.strip.is-muted .readout { color: var(--text-muted); }
+.assumed { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sub); color: var(--text-muted); white-space: nowrap; }
+.assumed::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px dashed currentColor; }
+.strip .fader { --track-w: 80px; --thumb-w: 62px; --thumb-h: 42px; --side: 52px; --pad: 25px; }
+.strip .mute-btn { height: 64px; }
+
+.adv-lights { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 26vw, 340px); gap: 20px; height: 100%; }
+.adv-lights .tiles { gap: 14px; }
+.bright-card { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; padding: 20px; min-height: 0; }
+.bright-card .readout { font-size: 44px; margin-top: 6px; }
+
+.adv-panel-tab { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-content: start; }
+.ptab-card { padding: 22px; display: grid; gap: 18px; align-content: start; }
+.ptab-card p.hint { font-size: var(--fs-sub); color: var(--text-muted); margin-top: -10px; }
+.seg.theme-seg { display: grid; grid-template-columns: repeat(3, 1fr); }
+.seg.theme-seg > button { height: 64px; flex-direction: column; gap: 4px; font-size: var(--fs-label); padding: 0 12px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 10px 20px; font-size: var(--fs-label); }
+.kv dt { color: var(--text-muted); }
+.kv dd { text-align: right; font-variant-numeric: tabular-nums; }
+.dev-rows { display: grid; gap: 10px; }
+.dev-row { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: var(--radius); background: var(--well); }
+.dev-row .strip-icon { width: 40px; height: 40px; background: var(--glass-2); }
+.dev-row .nm { font-size: var(--fs-label); font-weight: 600; }
+.dev-row .ad { font-size: var(--fs-sub); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.dev-row .chip { margin-left: auto; height: 40px; font-size: var(--fs-sub); }
+
+/* ======================================================== screen 3: PIN sheet */
+.pin {
+  position: absolute; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px;
+  background: light-dark(rgb(230 233 239 / .66), rgb(7 9 13 / .62));
+  -webkit-backdrop-filter: blur(30px) saturate(1.25); backdrop-filter: blur(30px) saturate(1.25);
+  animation: fadeIn var(--dur-slow) var(--ease-out);
+  user-select: none; -webkit-user-select: none; touch-action: manipulation;
+}
+.pin:focus-visible { outline: none; }
+.pin-inner { display: grid; grid-template-areas: "intro" "keys" "cancel"; justify-items: center; gap: 24px; animation: rise var(--dur-slow) var(--ease-out); }
+.pin-intro { grid-area: intro; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.pin-lock { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 14px; background: var(--glass-2); border: 1px solid var(--border); box-shadow: inset 0 1px 0 var(--sheen); }
+.pin-lock .i { width: 26px; height: 26px; }
+.pin-title { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+.pin-sub { font-size: var(--fs-label); color: var(--text-muted); margin-top: 6px; }
+.pin-dots { display: flex; gap: 18px; margin-top: 26px; }
+.pin-dots i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--text-muted); transition: background-color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
+.pin-dots i.on { background: var(--text); border-color: var(--text); animation: pop var(--dur) var(--ease-out); }
+.pin-dots.is-error i { border-color: var(--danger); }
+.pin-dots.is-error i.on { background: var(--danger); }
+.pin-dots.shake { animation: shake .38s var(--ease); }
+.pin-msg { min-height: 28px; margin-top: 14px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-label); font-weight: 600; color: var(--danger); }
+.pin-msg .i { width: 20px; height: 20px; }
+.keypad { grid-area: keys; display: grid; grid-template-columns: repeat(3, 84px); grid-auto-rows: 84px; gap: 14px 28px; }
+.key {
+  border-radius: 50%; display: grid; place-items: center; font-size: 34px; font-weight: 500; font-variant-numeric: tabular-nums;
+  background: var(--key-bg); border: 1px solid var(--border); box-shadow: inset 0 1px 0 var(--sheen), var(--shadow-1);
+  transition: background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), color var(--dur-fast);
+}
+.key .i { width: 30px; height: 30px; }
+.key:active, .key.is-down { background: var(--key-press); transform: scale(.94); }
+.key-fn { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-2); }
+.key-ok { background: var(--accent); color: var(--accent-contrast); border-color: transparent; box-shadow: 0 10px 24px -12px var(--accent-glow); }
+.key-ok[aria-disabled="true"] { background: transparent; color: var(--text-faint); box-shadow: none; border-color: var(--border); }
+.pin-cancel { grid-area: cancel; height: 56px; min-width: 168px; padding: 0 28px; border-radius: var(--r-pill); font-size: var(--fs-label); font-weight: 600; background: var(--glass); border: 1px solid var(--border); box-shadow: inset 0 1px 0 var(--sheen); }
+.pin-cancel:active { background: var(--press); }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } }
+@keyframes pop { 50% { transform: scale(1.25); } }
+@keyframes shake { 15% { transform: translateX(-10px); } 35% { transform: translateX(9px); } 55% { transform: translateX(-6px); } 75% { transform: translateX(4px); } }
+
+/* ======================================================== toast */
+.toasts { position: absolute; left: 50%; bottom: 26px; translate: -50% 0; z-index: 70; display: grid; gap: 8px; justify-items: center; pointer-events: none; }
+.toast {
+  display: inline-flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: var(--r-pill);
+  background: var(--glass-strong); border: 1px solid var(--border); box-shadow: var(--shadow-3); font-size: var(--fs-label); font-weight: 550;
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); animation: rise var(--dur-slow) var(--ease-out);
+}
+.toast .i { width: 20px; height: 20px; color: var(--ok); }
+.admin ~ .toasts .toast, .toast.sm { font-size: 14px; padding: 10px 16px; }
+
+/* ======================================================== screen 4: admin */
+.admin { display: grid; grid-template-columns: 240px minmax(0, 1fr); background: var(--admin-bg); font-size: var(--fs-body); }
+.a-side { display: flex; flex-direction: column; gap: 22px; padding: 18px 14px 16px; min-height: 0; overflow: auto;
+  border-right: 1px solid var(--border); background: light-dark(rgb(255 255 255 / .6), rgb(255 255 255 / .018)); }
+.a-brand { display: flex; align-items: center; gap: 11px; padding: 2px 8px; }
+.a-brand .logo { width: 36px; height: 36px; border-radius: 11px; }
+.a-brand .logo svg { width: 21px; height: 21px; }
+.a-brand b { display: block; font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+.a-brand span { display: block; font-size: var(--fs-meta); color: var(--text-muted); }
+.a-nav { display: grid; gap: 18px; }
+.a-nav-group { display: grid; gap: 2px; }
+.a-nav-label { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .09em; color: var(--text-faint); padding: 0 10px 6px; }
+.a-nav-item {
+  display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 10px; border-radius: 10px; width: 100%; text-align: left;
+  font-size: 14.5px; font-weight: 550; color: var(--text-2); transition: background-color var(--dur) var(--ease), color var(--dur);
+}
+.a-nav-item .i { width: 19px; height: 19px; color: var(--text-muted); }
+.a-nav-item:hover { background: var(--hover); }
+.a-nav-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
+.a-nav-item[aria-current="page"] .i { color: var(--accent-ink); }
+.a-nav-item .a-count { margin-left: auto; font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.a-nav-item .a-flag { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 650; background: var(--warn-soft); color: var(--warn); }
+.a-nav-item .a-flag .i { width: 12px; height: 12px; color: currentColor; }
+.a-side-foot { margin-top: auto; padding: 12px; border-radius: 12px; background: var(--well); display: grid; gap: 4px; font-size: var(--fs-meta); color: var(--text-muted); }
+.a-side-foot b { color: var(--text); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.a-side-foot b .i { width: 15px; height: 15px; color: var(--ok); }
+
+.a-main { display: grid; grid-template-rows: 64px minmax(0, 1fr); min-width: 0; min-height: 0; }
+.a-head { display: flex; align-items: center; gap: 14px; padding: 0 28px; border-bottom: 1px solid var(--border);
+  background: light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .012)); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.a-head h1 { font-size: 21px; font-weight: 700; letter-spacing: -.02em; }
+.live { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--ok-soft); color: var(--ok); font-size: 12.5px; font-weight: 650; }
+.live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 0 currentColor; animation: live 2s ease-out infinite; }
+@keyframes live { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 60%, transparent); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
+.a-head-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px 0 9px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; background: var(--well); color: var(--text-2); }
+.pill .i { width: 15px; height: 15px; stroke-width: 2.3; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.off { background: var(--well); color: var(--text-muted); }
+.seg.seg-sm { padding: 3px; gap: 2px; border-radius: 10px; }
+.seg.seg-sm > button { height: 30px; padding: 0 11px; border-radius: 8px; font-size: 13px; gap: 6px; }
+.seg.seg-sm > button .i { width: 16px; height: 16px; }
+.a-user { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 10px 0 4px; border-radius: 999px; font-size: 14px; font-weight: 600; }
+.a-user:hover { background: var(--hover); }
+.avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; font-weight: 700; color: var(--accent-contrast); background: linear-gradient(145deg, var(--accent-hi), var(--accent-lo)); }
+.a-user .i { width: 16px; height: 16px; color: var(--text-muted); }
+
+.a-content { overflow: auto; padding: 22px 28px 32px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); gap: 20px; align-items: start; align-content: start; }
+.a-col { display: grid; gap: 20px; min-width: 0; }
+.a-sec-head { display: flex; align-items: baseline; gap: 10px; margin: 2px 2px 10px; }
+.a-sec-head h2, .a-card-head h2 { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+.a-sec-meta { font-size: var(--fs-meta); color: var(--text-muted); }
+.a-link { margin-left: auto; font-size: 13.5px; font-weight: 600; color: var(--accent-ink); display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; }
+.a-link .i { width: 15px; height: 15px; }
+.a-card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-2); padding: 18px 20px; min-width: 0; }
+.a-card-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.a-card-head p { font-size: var(--fs-meta); color: var(--text-muted); margin-top: 3px; }
+.a-card-head .pill, .a-card-head .a-link { margin-left: auto; }
+
+.dev-stack { display: grid; gap: 10px; }
+.dev-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; padding: 13px 15px 12px; border-radius: 16px; }
+.dev-top { display: flex; align-items: flex-start; gap: 12px; }
+.dev-top .pill { flex: none; }
+.dev-ico { width: 40px; height: 40px; border-radius: 12px; flex: none; display: grid; place-items: center; background: var(--well); color: var(--text-2); }
+.dev-ico .i { width: 20px; height: 20px; }
+.dev-id { min-width: 0; flex: 1; }
+.dev-id h3 { font-size: 15px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dev-id > span { display: block; font-size: var(--fs-meta); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dev-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.dev-meta dt { font-size: 11.5px; color: var(--text-muted); font-weight: 550; margin-bottom: 3px; }
+.dev-meta dd { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+code, .mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace; font-size: .92em; }
+.dev-foot { display: flex; align-items: center; gap: 10px; font-size: var(--fs-meta); color: var(--text-muted); min-height: 26px; }
+.dev-foot .spark { flex: 1; min-width: 48px; height: 28px; }
+.dev-foot .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drv { flex: none; padding: 4px 8px; border-radius: 7px; background: var(--well); color: var(--text-2); font-size: 12px; }
+.dev-meta dd.warn { color: var(--warn); }
+.dev-foot .spark.ok { color: var(--ok); } .dev-foot .spark.warn { color: var(--warn); }
+.dev-foot .val { margin-left: auto; color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; font-size: 13.5px; white-space: nowrap; }
+.dev-foot .val.warn { color: var(--warn); }
+.dev-card.is-warn { border-color: color-mix(in oklab, var(--warn) 30%, var(--border)); }
+.dev-actions { display: flex; gap: 8px; }
+.a-btn { height: 32px; padding: 0 12px; border-radius: 9px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; background: var(--well); color: var(--text-2); transition: background-color var(--dur) var(--ease); }
+.a-btn:hover { background: var(--well-2); }
+.a-btn .i { width: 15px; height: 15px; }
+
+.lc-scenes { display: flex; align-items: center; gap: 14px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
+.lc-label { width: 118px; flex: none; display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.lc-label .i { width: 17px; height: 17px; color: var(--text-muted); }
+.seg.seg-scenes { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); border-radius: 12px; padding: 3px; }
+.seg.seg-scenes > button { height: 36px; padding: 0 10px; border-radius: 9px; font-size: 13.5px; gap: 7px; }
+.seg.seg-scenes > button .i { width: 16px; height: 16px; }
+.seg.seg-scenes > button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); box-shadow: 0 6px 16px -8px var(--accent-glow); }
+.seg.seg-scenes > button .ck { display: none; }
+.seg.seg-scenes > button[aria-pressed="true"] .ck { display: block; }
+.lc-rows { display: grid; }
+.lc-row { display: grid; grid-template-columns: 118px minmax(0, 1fr) 78px 92px; align-items: center; gap: 14px; min-height: 50px; }
+.lc-row + .lc-row { border-top: 1px solid var(--border); }
+.lc-row .fader { height: 36px; }
+.lc-out { font-size: 15px; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lc-row.is-muted .lc-out { color: var(--text-muted); }
+.lc-out .u { margin-left: 3px; font-weight: 600; color: var(--text-muted); }
+.lc-out .u.pct { margin-left: 1px; }
+.mute-btn.sm { height: 34px; border-radius: 9px; font-size: 12.5px; font-weight: 700; gap: 6px; letter-spacing: .02em; box-shadow: none; background: var(--well); border-color: transparent; }
+.mute-btn.sm .i { width: 15px; height: 15px; }
+.mute-btn.sm.is-muted { background: var(--danger-fill); color: #fff; letter-spacing: .06em; }
+
+.audit { display: grid; }
+.audit li { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 9px 0; }
+.audit li + li { border-top: 1px solid var(--border); }
+.au-ico { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--well); color: var(--text-2); }
+.au-ico .i { width: 16px; height: 16px; }
+.au-ico.warn { background: var(--warn-soft); color: var(--warn); }
+.au-ico.acc { background: var(--accent-soft); color: var(--accent-ink); }
+.au-ico.danger { background: var(--danger-soft); color: var(--danger); }
+.au-txt { font-size: 14px; color: var(--text-2); line-height: 1.35; }
+.au-txt b { color: var(--text); font-weight: 650; }
+.au-meta { display: block; font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
+.au-time { font-size: 12.5px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; padding-top: 2px; }
+
+.a-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.a-table th { text-align: left; font-size: 12px; font-weight: 650; color: var(--text-muted); padding: 0 10px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.a-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; color: var(--text-2); }
+.a-table tr:last-child td { border-bottom: 0; }
+.a-table tbody tr { transition: background-color var(--dur); }
+.a-table tbody tr:hover { background: var(--hover); }
+.a-table th:first-child, .a-table td:first-child { padding-left: 4px; }
+.a-table .pn { font-weight: 650; color: var(--text); }
+.a-table .pd { display: block; font-size: 12.5px; color: var(--text-muted); font-weight: 500; }
+.a-table .ip, .a-table .bd { font-variant-numeric: tabular-nums; }
+.icon-sm { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--text-muted); }
+.icon-sm:hover { background: var(--hover); color: var(--text); }
+.icon-sm .i { width: 17px; height: 17px; }
+.table-wrap { overflow-x: auto; }
+
+/* ======================================================== responsive degrade */
+@media (max-width: 1180px) {
+  .adv .k-clock { display: none; }
+}
+@media (max-width: 1100px) {
+  .kiosk { padding: 0 20px; }
+  .k-body { gap: 16px; }
+  .adv .chip.timer .tl-long { display: none; }
+  .adv .k-status .chip.ok .chip-state { display: none; }
+  .strips { gap: 12px; }
+  .strip { padding: 16px 14px; }
+  .strip .fader { --side: 46px; --track-w: 72px; --thumb-w: 58px; }
+  .admin { grid-template-columns: 72px minmax(0, 1fr); }
+  .a-brand > div, .a-nav-label, .a-nav-item > span, .a-side-foot { display: none; }
+  .a-nav-item { justify-content: center; padding: 0; height: 44px; }
+  .a-nav-item .a-flag { display: none; }
+  .a-brand { justify-content: center; padding: 0; }
+  .seg.seg-sm .lbl { display: none; }
+  .a-head-tools .pill { display: none; }
+}
+@media (max-width: 1100px) {
+  .a-content { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .admin { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .a-side { flex-direction: row; align-items: center; padding: 8px 12px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  .a-nav { display: flex; gap: 2px; }
+  .a-nav-group { display: flex; }
+  .a-nav-item { width: 44px; }
+}
+@media (max-height: 700px) {
+  .kiosk { grid-template-rows: 64px minmax(0, 1fr) 0; }
+  .adv { grid-template-rows: 64px auto minmax(0, 1fr); }
+  .k-foot { display: none; }
+  .k-title { font-size: 26px; }
+  .logo { width: 40px; height: 40px; }
+  .chip { height: 40px; }
+  .icon-btn, .btn { height: 56px; }
+  .k-lights { gap: 10px; }
+  .tiles { gap: 12px; }
+  .tile { padding: 16px 18px; }
+  .tile-icon { width: 52px; height: 52px; }
+  .tile-icon > .i { width: 26px; height: 26px; }
+  .hold-ring { width: 62px; height: 62px; }
+  .tile-label { font-size: 24px; }
+  .tile-state { margin-top: 2px; }
+  .k-volume { padding: 16px 18px; gap: 12px; }
+  .vol-head .readout { font-size: 44px; margin-top: 2px; }
+  .vol-head .src { display: none; }
+  .mute-btn { height: 64px; }
+  .adv-bar { padding-bottom: 10px; }
+  .adv-panel { padding-bottom: 14px; }
+  .strip { gap: 10px; padding: 14px; }
+  .strip-sub { display: none; }
+  .strip .readout { font-size: 28px; }
+  .strip .mute-btn { height: 56px; }
+  .strip .fader { --pad: 24px; --thumb-h: 40px; }
+  .fader { --pad: 24px; }
+  .bright-card .readout { font-size: 34px; }
+}
+@media (max-height: 740px) {
+  .pin-inner { grid-template-areas: "intro keys" "cancel keys"; grid-template-columns: 340px auto; column-gap: 80px; row-gap: 22px; align-items: center; }
+  .pin-cancel { justify-self: center; align-self: start; }
+  .keypad { grid-template-columns: repeat(3, 76px); grid-auto-rows: 76px; gap: 12px 22px; }
+  .pin-intro { align-self: end; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .tile.is-pending .tile-badge { animation: none !important; border-top-color: var(--well-2); border-color: var(--accent-ink); }
+}
+</style>
+</head>
+<body>
+
+<!-- =============================================================== icon sprite
+     Path data: Lucide (ISC) and hand-authored. Production: static/icons/sprite.svg -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="i-sun-dim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 4h.01M20 12h.01M12 20h.01M4 12h.01M17.66 6.34h.01M17.66 17.66h.01M6.34 17.66h.01M6.34 6.34h.01"/></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+    <symbol id="i-volume-x" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><path d="M10 2h4"/><path d="m12 14 3-3"/><circle cx="12" cy="14" r="8"/></symbol>
+    <symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+    <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M20 5H9l-7 7 7 7h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z"/><path d="m18 9-6 6"/><path d="m12 9 6 6"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-dashboard" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+    <symbol id="i-tablet" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M18.5 12h.01"/></symbol>
+    <symbol id="i-toggle" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="6"/><circle cx="16" cy="12" r="2"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+    <symbol id="i-scroll" viewBox="0 0 24 24"><path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></symbol>
+    <symbol id="i-settings-2" viewBox="0 0 24 24"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="17.5" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="8.5" cy="7.5" r="1" fill="currentColor" stroke="none"/><circle cx="6.5" cy="12.5" r="1" fill="currentColor" stroke="none"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-resend" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M12 6h.01"/><circle cx="12" cy="14" r="4"/><path d="M12 14h.01"/></symbol>
+    <symbol id="i-message" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></symbol>
+    <symbol id="i-login" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+    <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2.01-1.52"/><path d="M2 8.82a15 15 0 0 1 4.18-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="m2 2 20 20"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M4.5 16a7.5 7.5 0 0 1 15 0"/><path d="M8.25 16a3.75 3.75 0 0 1 7.5 0"/><path d="M12 16v.01"/><path d="M3 20h18"/></symbol>
+  </defs>
+</svg>
+
+<!-- =============================================================== mockup switcher (not part of the design) -->
+<div class="mock-bar" role="toolbar" aria-label="Mockup controls">
+  <span class="mb-name">A · Glass</span>
+  <div class="mb-group"><span class="mb-k">Screen</span>
+    <div class="mb-seg">
+      <button type="button" data-go="panel" aria-pressed="true">Panel</button>
+      <button type="button" data-go="advanced" aria-pressed="false">Advanced</button>
+      <button type="button" data-go="pin" aria-pressed="false">PIN</button>
+      <button type="button" data-go="admin" aria-pressed="false">Admin</button>
+    </div>
+  </div>
+  <div class="mb-group"><span class="mb-k">Theme</span>
+    <div class="mb-seg">
+      <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+      <button type="button" data-theme-set="system" aria-pressed="false">System</button>
+      <button type="button" data-theme-set="dark" aria-pressed="true">Dark</button>
+    </div>
+  </div>
+  <div class="mb-group" role="group" aria-label="Brand accent"><span class="mb-k">Accent</span>
+    <button type="button" class="mb-sw" style="background:#2F6FEB" data-accent="#2F6FEB" data-contrast="#FFFFFF" aria-label="Azure accent" aria-pressed="true"></button>
+    <button type="button" class="mb-sw" style="background:#7357F6" data-accent="#7357F6" data-contrast="#FFFFFF" aria-label="Violet accent" aria-pressed="false"></button>
+    <button type="button" class="mb-sw" style="background:#0E8A70" data-accent="#0E8A70" data-contrast="#FFFFFF" aria-label="Emerald accent" aria-pressed="false"></button>
+    <button type="button" class="mb-sw" style="background:#E9A23B" data-accent="#E9A23B" data-contrast="#16110A" aria-label="Amber accent" aria-pressed="false"></button>
+  </div>
+  <span class="mb-spacer"></span>
+  <span class="mb-hint"><span class="opt">Demo PIN </span><b>123456</b><span class="opt"> · hash e.g. #advanced-dark</span></span>
+</div>
+
+<main class="stage" id="stage">
+
+  <!-- ============================================================ SCREEN 1 — Panel main (kiosk) -->
+  <section class="screen kiosk" id="screen-panel" aria-label="Gym wall panel">
+    <div class="k-shell" style="display:contents">
+      <header class="k-head">
+        <div class="k-brand">
+          <span class="logo" role="img" aria-label="Organization logo (placeholder)"><svg class="i"><use href="#i-logo"/></svg></span>
+          <h1 class="k-title">Gym</h1>
+        </div>
+        <div class="k-status" aria-label="Device status">
+          <span class="chip ok"><svg class="i"><use href="#i-check-circle"/></svg><b>Lights</b><span class="chip-state">Online</span></span>
+          <span class="chip warn"><svg class="i"><use href="#i-alert"/></svg><b>Sound</b><span class="chip-state">Degraded</span></span>
+        </div>
+        <time class="k-clock" data-clock>7:42 PM</time>
+        <button type="button" class="icon-btn" id="gear" aria-label="Advanced controls (PIN required)" aria-haspopup="dialog"><svg class="i"><use href="#i-settings"/></svg></button>
+      </header>
+
+      <div class="k-body">
+        <section class="k-lights" aria-labelledby="h-lights">
+          <div class="sec-head"><h2 id="h-lights">Lights</h2></div>
+          <div class="tiles" role="group" aria-labelledby="h-lights">
+            <button type="button" class="tile" data-scene="full" aria-pressed="false">
+              <span class="tile-top"><span class="tile-icon"><svg class="i"><use href="#i-sun"/></svg></span><span class="tile-badge" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span></span>
+              <span><span class="tile-label">Full</span><span class="tile-state" data-state></span></span>
+            </button>
+            <button type="button" class="tile" data-scene="half" aria-pressed="false">
+              <span class="tile-top"><span class="tile-icon"><svg class="i"><use href="#i-sun-dim"/></svg></span><span class="tile-badge" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span></span>
+              <span><span class="tile-label">Half Court</span><span class="tile-state" data-state></span></span>
+            </button>
+            <button type="button" class="tile" data-scene="game" aria-pressed="false">
+              <span class="tile-top"><span class="tile-icon"><svg class="i"><use href="#i-trophy"/></svg></span><span class="tile-badge" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span></span>
+              <span><span class="tile-label">Game</span><span class="tile-state" data-state></span></span>
+            </button>
+            <button type="button" class="tile" data-scene="off" data-hold="800" aria-pressed="false">
+              <span class="hold-fill" aria-hidden="true"></span>
+              <span class="tile-top"><span class="tile-icon"><svg class="hold-ring" viewBox="0 0 70 70" aria-hidden="true"><circle cx="35" cy="35" r="33" pathLength="100"/></svg><svg class="i"><use href="#i-power"/></svg></span><span class="tile-badge" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span></span>
+              <span><span class="tile-label">Off</span><span class="tile-state" data-state data-idle="Press and hold"></span></span>
+            </button>
+          </div>
+        </section>
+
+        <section class="k-volume card-glass" id="vol-card" aria-labelledby="h-vol">
+          <div class="vol-head">
+            <div class="row"><h2 class="card-title" id="h-vol">Volume</h2><span class="src">Main stereo</span></div>
+            <output class="readout" id="out-main" for="f-main" aria-hidden="true"></output>
+          </div>
+          <div id="f-main"></div>
+          <button type="button" class="mute-btn" data-mute="main" aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-label">Mute</span></button>
+        </section>
+      </div>
+
+      <footer class="k-foot"><svg class="i"><use href="#i-message"/></svg>Need help? Text the AV team.</footer>
+    </div>
+
+    <!-- ========================================================== SCREEN 3 — PIN sheet (overlay on panel) -->
+    <div class="pin" id="pin" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="pin-title" hidden>
+      <div class="pin-inner">
+        <div class="pin-intro">
+          <span class="pin-lock" aria-hidden="true"><svg class="i"><use href="#i-lock"/></svg></span>
+          <h2 class="pin-title" id="pin-title">Enter PIN</h2>
+          <p class="pin-sub">Unlock advanced controls for Gym</p>
+          <div class="pin-dots" id="pin-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <p class="pin-msg" id="pin-msg" aria-live="assertive"></p>
+          <span class="sr-only" id="pin-count" aria-live="polite"></span>
+        </div>
+        <div class="keypad" role="group" aria-label="PIN keypad">
+          <button type="button" class="key" data-k="1">1</button>
+          <button type="button" class="key" data-k="2">2</button>
+          <button type="button" class="key" data-k="3">3</button>
+          <button type="button" class="key" data-k="4">4</button>
+          <button type="button" class="key" data-k="5">5</button>
+          <button type="button" class="key" data-k="6">6</button>
+          <button type="button" class="key" data-k="7">7</button>
+          <button type="button" class="key" data-k="8">8</button>
+          <button type="button" class="key" data-k="9">9</button>
+          <button type="button" class="key key-fn" data-k="del" aria-label="Delete last digit"><svg class="i"><use href="#i-backspace"/></svg></button>
+          <button type="button" class="key" data-k="0">0</button>
+          <button type="button" class="key key-ok" data-k="ok" aria-label="Submit PIN" aria-disabled="true"><svg class="i"><use href="#i-check"/></svg></button>
+        </div>
+        <button type="button" class="pin-cancel" id="pin-cancel">Cancel</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ SCREEN 2 — Advanced (behind PIN) -->
+  <section class="screen kiosk adv" id="screen-advanced" aria-label="Gym advanced controls" hidden>
+    <header class="k-head">
+      <div class="k-brand">
+        <span class="logo" role="img" aria-label="Organization logo (placeholder)"><svg class="i"><use href="#i-logo"/></svg></span>
+        <h1 class="k-title">Gym<span class="sep">·</span><span class="sub">Advanced</span></h1>
+      </div>
+      <div class="k-status" aria-label="Device status">
+        <span class="chip ok"><svg class="i"><use href="#i-check-circle"/></svg><b>Lights</b><span class="chip-state">Online</span></span>
+        <span class="chip warn"><svg class="i"><use href="#i-alert"/></svg><b>Sound</b><span class="chip-state">Degraded</span></span>
+      </div>
+      <span class="chip timer" id="cd-chip" role="timer" aria-live="off"><svg class="i"><use href="#i-timer"/></svg><span class="tl-long">Returns in</span><b id="cd">1:42</b></span>
+      <time class="k-clock" data-clock>7:42 PM</time>
+      <button type="button" class="btn btn-solid" id="exit"><svg class="i"><use href="#i-exit"/></svg>Exit</button>
+    </header>
+
+    <div class="adv-bar">
+      <div class="seg" role="tablist" aria-label="Advanced sections" id="adv-tabs">
+        <button type="button" role="tab" id="tab-lights" aria-controls="tp-lights" aria-selected="false" tabindex="-1" data-tab="lights"><svg class="i"><use href="#i-bulb"/></svg>Lights</button>
+        <button type="button" role="tab" id="tab-sound" aria-controls="tp-sound" aria-selected="true" data-tab="sound"><svg class="i"><use href="#i-sliders"/></svg>Sound</button>
+        <button type="button" role="tab" id="tab-panel" aria-controls="tp-panel" aria-selected="false" tabindex="-1" data-tab="panel"><svg class="i"><use href="#i-tablet"/></svg>Panel</button>
+      </div>
+      <button type="button" class="btn" id="resend" hidden><svg class="i"><use href="#i-resend"/></svg>Re-send scene</button>
+    </div>
+
+    <!-- Sound -->
+    <div class="adv-panel" role="tabpanel" id="tp-sound" aria-labelledby="tab-sound">
+      <div class="strips">
+        <article class="strip card-glass" data-strip="volume">
+          <div class="strip-head"><span class="strip-icon"><svg class="i"><use href="#i-volume"/></svg></span><div><h3 class="strip-name">Volume</h3><span class="strip-sub">Main stereo</span></div></div>
+          <div class="strip-read"><output class="readout" id="out-volume" aria-hidden="true"></output></div>
+          <div id="f-volume"></div>
+          <button type="button" class="mute-btn" data-mute="volume" aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-label">Mute</span></button>
+        </article>
+        <article class="strip card-glass" data-strip="mics">
+          <div class="strip-head"><span class="strip-icon"><svg class="i"><use href="#i-mic"/></svg></span><div><h3 class="strip-name">Mics</h3><span class="strip-sub">DCA 1</span></div></div>
+          <div class="strip-read"><output class="readout" id="out-mics" aria-hidden="true"></output></div>
+          <div id="f-mics"></div>
+          <button type="button" class="mute-btn" data-mute="mics" aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-label">Mute</span></button>
+        </article>
+        <article class="strip card-glass" data-strip="music">
+          <div class="strip-head"><span class="strip-icon"><svg class="i"><use href="#i-music"/></svg></span><div><h3 class="strip-name">Music</h3><span class="strip-sub">DCA 2</span></div></div>
+          <div class="strip-read"><output class="readout" id="out-music" aria-hidden="true"></output></div>
+          <div id="f-music"></div>
+          <button type="button" class="mute-btn" data-mute="music" aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-label">Mute</span></button>
+        </article>
+        <article class="strip card-glass" data-strip="lobby">
+          <div class="strip-head"><span class="strip-icon"><svg class="i"><use href="#i-speaker"/></svg></span><div><h3 class="strip-name">Lobby</h3><span class="strip-sub">Matrix 1</span></div></div>
+          <div class="strip-read"><output class="readout" id="out-lobby" aria-hidden="true"></output><span class="assumed" title="Last value sent; the console has not confirmed it yet">Assumed</span></div>
+          <div id="f-lobby"></div>
+          <button type="button" class="mute-btn" data-mute="lobby" aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-label">Mute</span></button>
+        </article>
+      </div>
+    </div>
+
+    <!-- Lights -->
+    <div class="adv-panel" role="tabpanel" id="tp-lights" aria-labelledby="tab-lights" hidden>
+      <div class="adv-lights">
+        <div class="tiles" role="group" aria-label="Lighting scenes">
+          <button type="button" class="tile" data-scene="full" aria-pressed="false">
+            <span class="tile-top"><span class="tile-icon"><svg class="i"><use href="#i-sun"/></svg></span><span class="tile-badge" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span></span>
+            <span><span class="tile-label">Full</span><span class="tile-state" data-state></span></span>
+          </button>
+          <button type="button" class="tile" data-scene="half" aria-pressed="false">
+            <span class="tile-top"><span class="tile-icon"><svg class="i"><use href="#i-sun-dim"/></svg></span><span class="tile-badge" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span></span>
+            <span><span class="tile-label">Half Court</span><span class="tile-state" data-state></span></span>
+          </button>
+          <button type="button" class="tile" data-scene="game" aria-pressed="false">
+            <span class="tile-top"><span class="tile-icon"><svg class="i"><use href="#i-trophy"/></svg></span><span class="tile-badge" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span></span>
+            <span><span class="tile-label">Game</span><span class="tile-state" data-state></span></span>
+          </button>
+          <button type="button" class="tile" data-scene="off" data-hold="800" aria-pressed="false">
+            <span class="hold-fill" aria-hidden="true"></span>
+            <span class="tile-top"><span class="tile-icon"><svg class="hold-ring" viewBox="0 0 70 70" aria-hidden="true"><circle cx="35" cy="35" r="33" pathLength="100"/></svg><svg class="i"><use href="#i-power"/></svg></span><span class="tile-badge" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span></span>
+            <span><span class="tile-label">Off</span><span class="tile-state" data-state data-idle="Press and hold"></span></span>
+          </button>
+        </div>
+        <section class="bright-card card-glass" aria-labelledby="h-bright">
+          <div class="vol-head">
+            <div class="row"><h2 class="card-title" id="h-bright">Brightness</h2><span class="src">Grand master</span></div>
+            <output class="readout" id="out-brightness" aria-hidden="true"></output>
+          </div>
+          <div id="f-brightness"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Panel -->
+    <div class="adv-panel" role="tabpanel" id="tp-panel" aria-labelledby="tab-panel" hidden>
+      <div class="adv-panel-tab">
+        <section class="ptab-card card-glass" aria-labelledby="h-theme">
+          <h2 class="card-title" id="h-theme">Theme</h2>
+          <p class="hint">Applies to this wall panel only.</p>
+          <div class="seg theme-seg" role="group" aria-labelledby="h-theme">
+            <button type="button" data-theme-set="light" aria-pressed="false"><svg class="i"><use href="#i-sun"/></svg>Light</button>
+            <button type="button" data-theme-set="system" aria-pressed="false"><svg class="i"><use href="#i-monitor"/></svg>System</button>
+            <button type="button" data-theme-set="dark" aria-pressed="true"><svg class="i"><use href="#i-moon"/></svg>Dark</button>
+          </div>
+          <h2 class="card-title" style="margin-top:6px">This panel</h2>
+          <dl class="kv">
+            <dt>Name</dt><dd>Gym</dd>
+            <dt>Authorization</dt><dd>Paired</dd>
+            <dt>Address</dt><dd>192.0.2.31</dd>
+            <dt>Build</dt><dd>1.0.0 · 3f2a9c1</dd>
+          </dl>
+        </section>
+        <section class="ptab-card card-glass" aria-labelledby="h-devs">
+          <h2 class="card-title" id="h-devs">Devices</h2>
+          <div class="dev-rows">
+            <div class="dev-row"><span class="strip-icon"><svg class="i"><use href="#i-bulb"/></svg></span><div><div class="nm">QLC+ lighting</div><div class="ad">OSC · 192.0.2.5:7700</div></div><span class="chip ok"><svg class="i"><use href="#i-check-circle"/></svg>Online</span></div>
+            <div class="dev-row"><span class="strip-icon"><svg class="i"><use href="#i-bulb"/></svg></span><div><div class="nm">QLC+ read-back</div><div class="ad">Web API · 192.0.2.5:9999</div></div><span class="chip ok"><svg class="i"><use href="#i-check-circle"/></svg>Online</span></div>
+            <div class="dev-row"><span class="strip-icon"><svg class="i"><use href="#i-sliders"/></svg></span><div><div class="nm">X32 gym console</div><div class="ad">OSC · 192.0.2.10:10023</div></div><span class="chip warn"><svg class="i"><use href="#i-alert"/></svg>Degraded</span></div>
+          </div>
+          <button type="button" class="btn" id="resync" style="justify-self:start"><svg class="i"><use href="#i-refresh"/></svg>Re-sync devices</button>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ SCREEN 4 — Admin dashboard -->
+  <section class="screen admin" id="screen-admin" aria-label="Admin dashboard" hidden>
+    <aside class="a-side">
+      <div class="a-brand">
+        <span class="logo" role="img" aria-label="Organization logo (placeholder)"><svg class="i"><use href="#i-logo"/></svg></span>
+        <div><b>Control Panel</b><span>Riverside Hall</span></div>
+      </div>
+      <nav class="a-nav" aria-label="Admin sections">
+        <div class="a-nav-group"><span class="a-nav-label">Operate</span>
+          <button type="button" class="a-nav-item" aria-current="page" title="Dashboard"><svg class="i"><use href="#i-dashboard"/></svg><span>Dashboard</span></button>
+          <button type="button" class="a-nav-item" title="Panels"><svg class="i"><use href="#i-tablet"/></svg><span>Panels</span><em class="a-count">1</em></button>
+          <button type="button" class="a-nav-item" title="Controls"><svg class="i"><use href="#i-toggle"/></svg><span>Controls</span><em class="a-count">10</em></button>
+          <button type="button" class="a-nav-item" title="Devices — 1 degraded"><svg class="i"><use href="#i-server"/></svg><span>Devices</span><em class="a-flag"><svg class="i"><use href="#i-alert"/></svg>1</em></button>
+        </div>
+        <div class="a-nav-group"><span class="a-nav-label">Access</span>
+          <button type="button" class="a-nav-item" title="Users"><svg class="i"><use href="#i-users"/></svg><span>Users</span></button>
+          <button type="button" class="a-nav-item" title="Security"><svg class="i"><use href="#i-shield"/></svg><span>Security</span></button>
+          <button type="button" class="a-nav-item" title="Audit"><svg class="i"><use href="#i-scroll"/></svg><span>Audit</span></button>
+        </div>
+        <div class="a-nav-group"><span class="a-nav-label">Configure</span>
+          <button type="button" class="a-nav-item" title="Settings"><svg class="i"><use href="#i-settings-2"/></svg><span>Settings</span></button>
+          <button type="button" class="a-nav-item" title="Brand"><svg class="i"><use href="#i-palette"/></svg><span>Brand</span></button>
+          <button type="button" class="a-nav-item" title="System"><svg class="i"><use href="#i-cpu"/></svg><span>System</span></button>
+        </div>
+      </nav>
+      <div class="a-side-foot">
+        <b><svg class="i"><use href="#i-check-circle"/></svg>Server healthy</b>
+        <span>v1.0.0 · up 3 d 4 h</span>
+      </div>
+    </aside>
+
+    <div class="a-main">
+      <header class="a-head">
+        <h1>Dashboard</h1>
+        <span class="live" aria-label="Live updates on">Live</span>
+        <div class="a-head-tools">
+          <span class="pill ok"><svg class="i"><use href="#i-check-circle"/></svg>0 broken bindings</span>
+          <span class="pill ok"><svg class="i"><use href="#i-shield"/></svg>No lockouts</span>
+          <div class="seg seg-sm" role="group" aria-label="Theme">
+            <button type="button" data-theme-set="light" aria-pressed="false" title="Light"><svg class="i"><use href="#i-sun"/></svg><span class="lbl">Light</span></button>
+            <button type="button" data-theme-set="system" aria-pressed="true" title="System"><svg class="i"><use href="#i-monitor"/></svg><span class="lbl">System</span></button>
+            <button type="button" data-theme-set="dark" aria-pressed="false" title="Dark"><svg class="i"><use href="#i-moon"/></svg><span class="lbl">Dark</span></button>
+          </div>
+          <button type="button" class="a-user" aria-haspopup="menu"><span class="avatar" aria-hidden="true">AD</span><span>admin</span><svg class="i"><use href="#i-chevron-down"/></svg></button>
+        </div>
+      </header>
+
+      <div class="a-content">
+        <div class="a-col">
+          <!-- live control strip -->
+        <section class="a-card" aria-labelledby="h-a-live">
+          <div class="a-card-head"><div><h2 id="h-a-live">Live controls</h2><p>Gym · changes apply immediately and are audited</p></div><span class="pill"><svg class="i"><use href="#i-activity"/></svg>2 panels watching</span></div>
+          <div class="lc-scenes">
+            <span class="lc-label"><svg class="i"><use href="#i-bulb"/></svg>Lights</span>
+            <div class="seg seg-scenes" role="group" aria-label="Lights scene">
+              <button type="button" data-scene-seg="full" aria-pressed="false"><svg class="i ck"><use href="#i-check"/></svg>Full</button>
+              <button type="button" data-scene-seg="half" aria-pressed="false"><svg class="i ck"><use href="#i-check"/></svg>Half Court</button>
+              <button type="button" data-scene-seg="game" aria-pressed="false"><svg class="i ck"><use href="#i-check"/></svg>Game</button>
+              <button type="button" data-scene-seg="off" aria-pressed="false"><svg class="i ck"><use href="#i-check"/></svg>Off</button>
+            </div>
+          </div>
+          <div class="lc-rows">
+            <div class="lc-row"><span class="lc-label"><svg class="i"><use href="#i-sun"/></svg>Brightness</span><div id="fa-brightness"></div><output class="lc-out" id="oa-brightness" aria-hidden="true"></output><span></span></div>
+            <div class="lc-row" data-row="volume"><span class="lc-label"><svg class="i"><use href="#i-volume"/></svg>Volume</span><div id="fa-volume"></div><output class="lc-out" id="oa-volume" aria-hidden="true"></output><button type="button" class="mute-btn sm" data-mute="volume" aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-label">Mute</span></button></div>
+            <div class="lc-row" data-row="mics"><span class="lc-label"><svg class="i"><use href="#i-mic"/></svg>Mics</span><div id="fa-mics"></div><output class="lc-out" id="oa-mics" aria-hidden="true"></output><button type="button" class="mute-btn sm" data-mute="mics" aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-label">Mute</span></button></div>
+            <div class="lc-row" data-row="music"><span class="lc-label"><svg class="i"><use href="#i-music"/></svg>Music</span><div id="fa-music"></div><output class="lc-out" id="oa-music" aria-hidden="true"></output><button type="button" class="mute-btn sm" data-mute="music" aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-label">Mute</span></button></div>
+            <div class="lc-row" data-row="lobby"><span class="lc-label"><svg class="i"><use href="#i-speaker"/></svg>Lobby</span><div id="fa-lobby"></div><output class="lc-out" id="oa-lobby" aria-hidden="true"></output><button type="button" class="mute-btn sm" data-mute="lobby" aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-label">Mute</span></button></div>
+          </div>
+          </section>
+
+          <!-- connected panels -->
+          <section class="a-card" aria-labelledby="h-a-panels">
+            <div class="a-card-head"><div><h2 id="h-a-panels">Connected panels</h2><p>Live sockets and paired kiosks</p></div><button type="button" class="a-link">Pair a kiosk<svg class="i"><use href="#i-arrow-right"/></svg></button></div>
+            <div class="table-wrap">
+              <table class="a-table">
+                <thead><tr><th scope="col">Panel</th><th scope="col">Status</th><th scope="col">IP address</th><th scope="col">Build</th><th scope="col">Last seen</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pn">Gym</span><span class="pd">Wall kiosk · paired</span></td><td><span class="pill ok"><svg class="i"><use href="#i-check-circle"/></svg>Connected</span></td><td class="ip">192.0.2.31</td><td class="bd mono" title="commit 3f2a9c1">1.0.0</td><td>Live</td></tr>
+                  <tr><td><span class="pn">Gym</span><span class="pd">Admin preview · you</span></td><td><span class="pill ok"><svg class="i"><use href="#i-check-circle"/></svg>Connected</span></td><td class="ip">192.0.2.12</td><td class="bd mono" title="commit 3f2a9c1">1.0.0</td><td>Live</td></tr>
+                  <tr><td><span class="pn">Gym</span><span class="pd">Spare tablet · paired</span></td><td><span class="pill off"><svg class="i"><use href="#i-wifi-off"/></svg>Offline</span></td><td class="ip">192.0.2.44</td><td class="bd"><span class="mono" title="commit e81b7d0">0.9.2</span> <span class="pd" style="display:inline">· outdated</span></td><td>3 days ago</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <div class="a-col">
+          <!-- device health -->
+          <section aria-labelledby="h-a-dev">
+            <div class="a-sec-head"><h2 id="h-a-dev">Device health</h2><span class="a-sec-meta">2 online · 1 degraded</span><button type="button" class="a-link">Manage<svg class="i"><use href="#i-arrow-right"/></svg></button></div>
+            <div class="dev-stack">
+              <article class="a-card dev-card">
+                <div class="dev-top"><div class="dev-id"><h3>QLC+ lighting</h3><span>OSC commands · <span class="tnum">192.0.2.5:7700</span></span></div><span class="pill ok"><svg class="i"><use href="#i-check-circle"/></svg>Online</span></div>
+                <div class="dev-foot"><code class="drv">qlcplus.osc</code><span class="note" title="Send-only driver: health is borrowed from the web API, capped at Degraded">Health via web API</span><span class="val">8 s ago</span></div>
+              </article>
+              <article class="a-card dev-card">
+                <div class="dev-top"><div class="dev-id"><h3>QLC+ lighting</h3><span>Web API read-back · <span class="tnum">192.0.2.5:9999</span></span></div><span class="pill ok"><svg class="i"><use href="#i-check-circle"/></svg>Online</span></div>
+                <div class="dev-foot"><code class="drv">qlcplus.ws</code><svg class="spark ok" data-spark="11,12,12,13,11,12,14,12,11,12,13,12,12,11,12,13,12,12,11,12" data-max="900" viewBox="0 0 112 30" preserveAspectRatio="none" aria-hidden="true"></svg><span class="val">12 ms</span></div>
+              </article>
+              <article class="a-card dev-card is-warn">
+                <div class="dev-top"><div class="dev-id"><h3>X32 gym console</h3><span>Mixer · <span class="tnum">192.0.2.10:10023</span></span></div><span class="pill warn"><svg class="i"><use href="#i-alert"/></svg>Degraded</span></div>
+                <div class="dev-foot"><code class="drv">x32.osc</code><svg class="spark warn" data-spark="18,20,19,22,21,25,40,120,260,410,380,520,610,700,640,780,820,760,840,810" data-max="900" viewBox="0 0 112 30" preserveAspectRatio="none" aria-hidden="true"></svg><span class="val warn">840 ms · slow</span></div>
+              </article>
+            </div>
+          </section>
+
+          <!-- recent audit -->
+          <section class="a-card" aria-labelledby="h-a-audit">
+            <div class="a-card-head"><div><h2 id="h-a-audit">Recent activity</h2><p>Audit log</p></div><button type="button" class="a-link">View all<svg class="i"><use href="#i-arrow-right"/></svg></button></div>
+            <ul class="audit">
+            <li><span class="au-ico acc"><svg class="i"><use href="#i-sun"/></svg></span><span class="au-txt"><b>Gym panel</b> set Lights to <b>Full</b><span class="au-meta">192.0.2.31</span></span><span class="au-time">just now</span></li>
+            <li><span class="au-ico"><svg class="i"><use href="#i-key"/></svg></span><span class="au-txt"><b>Gym panel</b> unlocked Advanced with PIN<span class="au-meta">192.0.2.31 · 3 min elevation</span></span><span class="au-time">2 min ago</span></li>
+            <li><span class="au-ico"><svg class="i"><use href="#i-volume"/></svg></span><span class="au-txt"><b>Gym panel</b> set Volume to <b class="tnum">+1.2 dB</b><span class="au-meta">Advanced · cap +5.0 dB</span></span><span class="au-time">3 min ago</span></li>
+            <li><span class="au-ico danger"><svg class="i"><use href="#i-volume-x"/></svg></span><span class="au-txt"><b>Gym panel</b> muted <b>Music</b><span class="au-meta">Advanced</span></span><span class="au-time">4 min ago</span></li>
+            <li><span class="au-ico warn"><svg class="i"><use href="#i-alert"/></svg></span><span class="au-txt"><b>X32 gym console</b> is Degraded: replies slow<span class="au-meta">system</span></span><span class="au-time">18 min ago</span></li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+</main>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const MINUS = '−';
+const svgUse = (id, cls = 'i') => `<svg class="${cls}"><use href="#${id}"/></svg>`;
+
+/* ------------------------------------------------------------ value mapping (X32 fader law) */
+const X32 = {
+  toDb(f) { if (f <= 0) return -Infinity; if (f >= .5) return f * 40 - 30; if (f >= .25) return f * 80 - 50; if (f >= .0625) return f * 160 - 70; return f * 480 - 90; },
+  toF(db) { if (db >= -10) return (db + 30) / 40; if (db >= -30) return (db + 50) / 80; if (db >= -60) return (db + 70) / 160; return Math.max(0, (db + 90) / 480); }
+};
+function fmt(display, f) {
+  if (display === 'percent') { const p = Math.round(f * 100); return { num: String(p), unit: '%', text: p + ' percent' }; }
+  const db = X32.toDb(f);
+  if (!isFinite(db) || db <= -89.95) return { num: MINUS + '∞', unit: 'dB', text: 'minus infinity dB' };
+  const r = Math.round(db * 10) / 10;
+  const sign = r > 0 ? '+' : r < 0 ? MINUS : '';
+  return { num: sign + Math.abs(r).toFixed(1), unit: 'dB', text: (r < 0 ? 'minus ' : r > 0 ? 'plus ' : '') + Math.abs(r).toFixed(1) + ' dB' };
+}
+
+/* ------------------------------------------------------------ Fader: role=slider, relative drag, never jumps on tap */
+class Fader {
+  constructor(el, o) {
+    this.el = el;
+    this.o = Object.assign({ orient: 'v', cap: 1, display: 'x32_db', ticks: [], steps: 1023, unity: null, onChange: null }, o);
+    this.cap = this.o.cap;
+    this.value = this.o.value;
+    this.muted = false;
+    this.outs = [];
+    this.build(); this.bind(); this.update();
+  }
+  pos(f) { return f; }
+  build() {
+    const { el, o } = this;
+    el.classList.add('fader');
+    el.dataset.orient = o.orient;
+    el.setAttribute('role', 'slider');
+    el.tabIndex = 0;
+    el.setAttribute('aria-orientation', o.orient === 'h' ? 'horizontal' : 'vertical');
+    el.setAttribute('aria-valuemin', '0');
+    el.setAttribute('aria-valuemax', String(o.steps));
+    el.setAttribute('aria-label', o.label);
+    el.style.setProperty('--cap', this.cap);
+    const isDb = o.display === 'x32_db';
+    const capDb = isDb ? Math.round(X32.toDb(this.cap) * 10) / 10 : null;
+    const ticks = o.ticks.map(t => {
+      const at = isDb ? X32.toF(t) : t / 100;
+      const isCap = this.cap < 1 && Math.abs(at - this.cap) < .002;
+      const isUnity = isDb && t === 0;
+      let label = isDb ? (t === 0 ? '0' : (t > 0 ? '+' : MINUS) + Math.abs(t)) : t + '%';
+      if (isCap) label = (isDb ? label + ' dB' : label) + svgUse('i-lock');
+      return { at, label, kind: isCap ? 'cap' : isUnity ? 'unity' : '' };
+    });
+    const scale = o.orient === 'v'
+      ? `<div class="fader-scale" aria-hidden="true">${ticks.map(t => `<span class="tk ${t.kind}" style="--at:${t.at}">${t.label}</span>`).join('')}</div>` : '';
+    const lines = [];
+    if (this.cap < 1) lines.push(`<span class="tl cap" style="--at:${this.cap}"></span>`);
+    if (isDb && (this.cap >= 1 || Math.abs(this.cap - .75) > .002)) lines.push(`<span class="tl unity" style="--at:.75"></span>`);
+    el.innerHTML = `${scale}<div class="fader-track"><div class="fader-clip">${this.cap < 1 ? `<div class="fader-lock" aria-hidden="true">${svgUse('i-lock')}</div>` : ''}<div class="fader-fill"></div>${lines.join('')}</div><div class="fader-thumb" aria-hidden="true"></div></div>`;
+    this.track = el.querySelector('.fader-track');
+  }
+  padPx() { return parseFloat(getComputedStyle(this.el).getPropertyValue('--pad')) || 24; }
+  bind() {
+    const el = this.el;
+    el.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      const r = this.track.getBoundingClientRect();
+      const len = (this.o.orient === 'h' ? r.width : r.height) - 2 * this.padPx();
+      // Relative drag: remember where the finger landed and the value at that moment.
+      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, v: this.value, len: Math.max(40, len), moved: false };
+      el.classList.add('is-touching');
+      el.focus({ preventScroll: true });
+    });
+    el.addEventListener('pointermove', e => {
+      const d = this.drag; if (!d || e.pointerId !== d.id) return;
+      let delta = this.o.orient === 'h' ? e.clientX - d.x : d.y - e.clientY;
+      if (!d.moved) {
+        if (Math.abs(delta) < 4) return;              // a tap never changes the level
+        d.moved = true; d.x = e.clientX; d.y = e.clientY; delta = 0; // re-anchor so motion starts smoothly
+        el.classList.add('is-dragging'); this.ctx(true);
+      }
+      this.set(d.v + delta / d.len, true);
+    });
+    const end = e => {
+      const d = this.drag; if (!d || e.pointerId !== d.id) return;
+      this.drag = null; el.classList.remove('is-touching', 'is-dragging'); this.ctx(false);
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
+    el.addEventListener('keydown', e => {
+      const s = this.o.steps, small = this.o.display === 'percent' ? .01 : 10 / s, big = this.o.display === 'percent' ? .1 : 50 / s;
+      let v = this.value;
+      switch (e.key) {
+        case 'ArrowUp': case 'ArrowRight': v += small; break;
+        case 'ArrowDown': case 'ArrowLeft': v -= small; break;
+        case 'PageUp': v += big; break;
+        case 'PageDown': v -= big; break;
+        case 'Home': v = 0; break;
+        case 'End': v = Math.max(this.cap, this.value); break;
+        default: return;
+      }
+      e.preventDefault(); this.set(v, true);
+    });
+  }
+  ctx(on) { const c = this.el.closest('.strip, .k-volume, .bright-card, .lc-row'); if (c) c.classList.toggle('is-dragging-ctx', on); }
+  set(v, fromUser) {
+    const s = this.o.steps;
+    // "Never raise above cap": ceiling is max(cap, current) — an engineer's higher level can be lowered, never raised.
+    const ceil = Math.max(Math.floor(this.cap * s) / s, this.value);
+    let hit = false;
+    if (v > ceil + 1e-9) { v = ceil; hit = true; }
+    v = Math.round(Math.min(1, Math.max(0, v)) * s) / s;
+    if (hit && fromUser) this.flashCap();
+    if (v === this.value) return;
+    this.value = v; this.update();
+    if (fromUser && this.o.onChange) this.o.onChange(v, this);
+  }
+  setValue(v) { this.value = v; this.update(); }
+  setMuted(m) { this.muted = m; this.el.classList.toggle('is-muted', m); this.update(); }
+  flashCap() {
+    if (this.cap >= 1 || this._flash) return;
+    this.el.classList.add('hit-cap'); this._flash = true;
+    setTimeout(() => { this.el.classList.remove('hit-cap'); this._flash = false; }, 600);
+  }
+  update() {
+    const f = fmt(this.o.display, this.value);
+    this.el.style.setProperty('--pos', this.value);
+    this.el.setAttribute('aria-valuenow', String(Math.round(this.value * this.o.steps)));
+    this.el.setAttribute('aria-valuetext', (this.muted ? 'Muted, ' : '') + f.text);
+    for (const out of this.outs) out.innerHTML = `${f.num}<span class="u${f.unit === '%' ? ' pct' : ''}">${f.unit}</span>`;
+  }
+}
+
+/* ------------------------------------------------------------ state */
+const S = { screen: 'panel', theme: 'dark', scene: 'full', pending: null, pendingTimer: 0 };
+// Each surface is a fixture: the public page shows -6.0 dB; the advanced page + admin share the engineer's mix.
+const CH = {
+  main:       { v: X32.toF(-6),   m: false, faders: [], mutes: [], ctx: [] },
+  volume:     { v: X32.toF(1.2),  m: false, faders: [], mutes: [], ctx: [] },
+  mics:       { v: X32.toF(-4),   m: false, faders: [], mutes: [], ctx: [] },
+  music:      { v: X32.toF(-8.5), m: true,  faders: [], mutes: [], ctx: [] },
+  lobby:      { v: X32.toF(-12),  m: false, faders: [], mutes: [], ctx: [] },
+  brightness: { v: .80,           m: false, faders: [], mutes: [], ctx: [] },
+};
+const DB_TICKS_CAP0 = [10, 0, -10, -20, -30, -60];
+function mkFader(key, elId, outId, opts) {
+  const c = CH[key];
+  const f = new Fader(document.getElementById(elId), Object.assign({ value: c.v, onChange: v => { c.v = v; c.faders.forEach(o => o !== f && o.setValue(v)); } }, opts));
+  if (outId) { f.outs.push(document.getElementById(outId)); f.update(); }
+  c.faders.push(f);
+  return f;
+}
+mkFader('main',   'f-main',   'out-main',   { label: 'Volume', cap: .75, ticks: [0, -10, -20, -30, -60] });
+mkFader('volume', 'f-volume', 'out-volume', { label: 'Volume', cap: .875, ticks: [10, 5, 0, -10, -20, -30, -60] });
+mkFader('mics',   'f-mics',   'out-mics',   { label: 'Mics', cap: .75, ticks: DB_TICKS_CAP0 });
+mkFader('music',  'f-music',  'out-music',  { label: 'Music', cap: .75, ticks: DB_TICKS_CAP0 });
+mkFader('lobby',  'f-lobby',  'out-lobby',  { label: 'Lobby', cap: .75, ticks: DB_TICKS_CAP0 });
+mkFader('brightness', 'f-brightness', 'out-brightness', { label: 'Brightness', display: 'percent', steps: 255, ticks: [100, 75, 50, 25, 0] });
+// admin: horizontal, uncapped (admin role), same channels as the advanced page
+mkFader('brightness', 'fa-brightness', 'oa-brightness', { label: 'Brightness', orient: 'h', display: 'percent', steps: 255 });
+['volume', 'mics', 'music', 'lobby'].forEach(k => mkFader(k, 'fa-' + k, 'oa-' + k, { label: k[0].toUpperCase() + k.slice(1), orient: 'h' }));
+
+/* ------------------------------------------------------------ mute */
+function renderMute(key) {
+  const c = CH[key];
+  c.faders.forEach(f => f.setMuted(c.m));
+  $$(`[data-mute="${key}"]`).forEach(b => {
+    b.classList.toggle('is-muted', c.m);
+    b.setAttribute('aria-pressed', String(c.m));
+    b.setAttribute('aria-label', c.m ? `${labelOf(key)} muted. Tap to unmute` : `Mute ${labelOf(key)}`);
+    b.querySelector('use').setAttribute('href', c.m ? '#i-volume-x' : '#i-volume');
+    b.querySelector('.mute-label').textContent = c.m ? 'MUTED' : 'Mute';
+  });
+  $$(`[data-strip="${key}"], [data-row="${key}"]`).forEach(s => s.classList.toggle('is-muted', c.m));
+  if (key === 'main') $('#vol-card').classList.toggle('is-muted', c.m);
+}
+function labelOf(k) { return k === 'main' ? 'volume' : k; }
+$$('[data-mute]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.mute; CH[k].m = !CH[k].m; renderMute(k); }));
+Object.keys(CH).forEach(renderMute);
+
+/* ------------------------------------------------------------ scenes */
+const SCENE_LABEL = { full: 'Full', half: 'Half Court', game: 'Game', off: 'Off' };
+function renderScenes() {
+  $$('.tile[data-scene]').forEach(t => {
+    const k = t.dataset.scene, active = S.scene === k, pending = S.pending === k;
+    t.classList.toggle('is-active', active);
+    t.classList.toggle('is-pending', pending);
+    t.setAttribute('aria-pressed', String(active));
+    const st = t.querySelector('[data-state]');
+    if (!t._hint) st.textContent = pending ? 'Setting…' : active ? 'Active' : (st.dataset.idle || '');
+  });
+  $$('[data-scene-seg]').forEach(b => b.setAttribute('aria-pressed', String(S.scene === b.dataset.sceneSeg)));
+}
+function nudge(k) {
+  $$(`.tile[data-scene="${k}"]`).forEach(t => { t.classList.remove('nudge'); void t.offsetWidth; t.classList.add('nudge'); });
+}
+function chooseScene(k) {
+  if (S.scene === k && !S.pending) { nudge(k); return; }
+  S.pending = k; renderScenes();
+  clearTimeout(S.pendingTimer);
+  S.pendingTimer = setTimeout(() => { S.scene = k; S.pending = null; renderScenes(); }, reduceMotion.matches ? 250 : 700);
+}
+$$('.tile[data-scene]').forEach(t => {
+  const k = t.dataset.scene;
+  if (!t.dataset.hold) { t.addEventListener('click', () => chooseScene(k)); return; }
+  // hold-to-confirm
+  const ms = +t.dataset.hold; let raf = 0, t0 = 0, holding = false;
+  const st = t.querySelector('[data-state]');
+  const frame = () => {
+    const p = Math.min(1, (performance.now() - t0) / ms);
+    t.style.setProperty('--hold', p);
+    if (p >= 1) { stop(true); } else raf = requestAnimationFrame(frame);
+  };
+  const begin = () => {
+    if (holding) return;
+    if (S.scene === k && !S.pending) { nudge(k); return; }
+    holding = true; t0 = performance.now(); t.classList.add('is-holding'); raf = requestAnimationFrame(frame);
+    clearTimeout(t._ht); t._hint = true; st.textContent = 'Keep holding\u2026';
+  };
+  const stop = (done) => {
+    if (!holding) return;
+    holding = false; cancelAnimationFrame(raf); t.classList.remove('is-holding'); t.style.setProperty('--hold', 0);
+    if (done) { t._hint = false; chooseScene(k); }
+    else {
+      t._hint = true; st.textContent = 'Hold a moment longer';
+      clearTimeout(t._ht); t._ht = setTimeout(() => { t._hint = false; renderScenes(); }, 1400);
+    }
+  };
+  t.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; t.setPointerCapture(e.pointerId); begin(); });
+  t.addEventListener('pointerup', () => stop(false));
+  t.addEventListener('pointercancel', () => stop(false));
+  t.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); begin(); } });
+  t.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') stop(false); });
+  t.setAttribute('aria-label', 'Off. Press and hold to turn the lights off');
+});
+$$('[data-scene-seg]').forEach(b => b.addEventListener('click', () => chooseScene(b.dataset.sceneSeg)));
+renderScenes();
+
+/* ------------------------------------------------------------ toasts */
+function toast(msg, icon = 'i-check-circle') {
+  const el = document.createElement('div');
+  el.className = 'toast' + (S.screen === 'admin' ? ' sm' : '');
+  el.innerHTML = svgUse(icon) + `<span>${msg}</span>`;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), 2600);
+}
+
+/* ------------------------------------------------------------ PIN sheet */
+const PIN = '123456';
+let entry = '', pinIdle = 0;
+const pinEl = $('#pin'), dots = $('#pin-dots'), msg = $('#pin-msg'), okKey = $('[data-k="ok"]');
+const panelBody = [$('#screen-panel .k-head'), $('#screen-panel .k-body'), $('#screen-panel .k-foot')];
+function renderDots() {
+  [...dots.children].forEach((d, i) => d.classList.toggle('on', i < entry.length));
+  okKey.setAttribute('aria-disabled', String(entry.length < 6));
+  $('#pin-count').textContent = entry.length ? `${entry.length} of 6 digits entered` : '';
+}
+function pinOpen(prefill = 0) {
+  entry = '123456'.slice(0, prefill); msg.innerHTML = ''; dots.classList.remove('is-error', 'shake');
+  pinEl.hidden = false; panelBody.forEach(n => n.inert = true); renderDots(); armPinIdle();
+  setTimeout(() => pinEl.focus({ preventScroll: true }), 30);
+}
+function pinClose() { pinEl.hidden = true; panelBody.forEach(n => n.inert = false); clearTimeout(pinIdle); }
+function armPinIdle() { clearTimeout(pinIdle); pinIdle = setTimeout(() => { if (!pinEl.hidden) go('panel'); }, 30000); }
+function pinPress(k) {
+  armPinIdle();
+  if (dots.classList.contains('is-error')) return;
+  if (k === 'del') { entry = entry.slice(0, -1); msg.innerHTML = ''; renderDots(); return; }
+  if (k === 'ok') { if (entry.length === 6) submitPin(); return; }
+  if (entry.length >= 6) return;
+  entry += k; msg.innerHTML = ''; renderDots();
+  if (entry.length === 6) setTimeout(submitPin, 180);          // auto-submit at configured length
+}
+function submitPin() {
+  if (entry === PIN) { go('advanced'); return; }
+  dots.classList.add('is-error');
+  if (!reduceMotion.matches) dots.classList.add('shake');
+  msg.innerHTML = svgUse('i-alert') + 'Incorrect PIN. Try again.';
+  setTimeout(() => { entry = ''; dots.classList.remove('is-error', 'shake'); renderDots(); }, 700);
+}
+$$('.key').forEach(b => {
+  b.addEventListener('click', () => pinPress(b.dataset.k));
+});
+$('#gear').addEventListener('click', () => go('pin', { prefill: 0 }));
+$('#pin-cancel').addEventListener('click', () => go('panel'));
+document.addEventListener('keydown', e => {
+  if (pinEl.hidden) return;
+  if (/^[0-9]$/.test(e.key)) { const b = $(`.key[data-k="${e.key}"]`); b.classList.add('is-down'); setTimeout(() => b.classList.remove('is-down'), 120); pinPress(e.key); }
+  else if (e.key === 'Backspace') pinPress('del');
+  else if (e.key === 'Escape') go('panel');
+});
+
+/* ------------------------------------------------------------ advanced: tabs, countdown, exit */
+const tabs = $$('#adv-tabs [role="tab"]');
+function selectTab(name, focus) {
+  tabs.forEach(t => {
+    const on = t.dataset.tab === name;
+    t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
+    $('#' + t.getAttribute('aria-controls')).hidden = !on;
+    if (on && focus) t.focus();
+  });
+  $('#resend').hidden = name !== 'lights';
+}
+tabs.forEach((t, i) => {
+  t.addEventListener('click', () => selectTab(t.dataset.tab));
+  t.addEventListener('keydown', e => {
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return;
+    e.preventDefault(); selectTab(tabs[(i + d + tabs.length) % tabs.length].dataset.tab, true);
+  });
+});
+$('#resend').addEventListener('click', () => toast(`Re-sent “${SCENE_LABEL[S.scene]}” to lighting`, 'i-resend'));
+$('#resync').addEventListener('click', () => toast('Re-syncing devices…', 'i-refresh'));
+
+let cdLeft = 102, cdTimer = 0, cdDelay = 0;
+function renderCd() {
+  const m = Math.floor(cdLeft / 60), s = String(cdLeft % 60).padStart(2, '0');
+  $('#cd').textContent = `${m}:${s}`;
+  $('#cd-chip').setAttribute('aria-label', `Returns to the main page in ${m} minutes ${s} seconds`);
+  $('#cd-chip').classList.toggle('low', cdLeft <= 30);
+}
+function startCountdown() {
+  stopCountdown(); cdLeft = 102; renderCd();
+  cdDelay = setTimeout(() => { cdTimer = setInterval(() => { cdLeft--; renderCd(); if (cdLeft <= 0) { go('panel'); toast('Advanced controls locked', 'i-lock'); } }, 1000); }, 1500);
+}
+function stopCountdown() { clearTimeout(cdDelay); clearInterval(cdTimer); }
+$('#exit').addEventListener('click', () => go('panel'));
+
+/* ------------------------------------------------------------ theme */
+const metaCS = $('meta[name="color-scheme"]');
+function setTheme(mode) {
+  S.theme = mode;
+  root.dataset.theme = mode;
+  metaCS.content = mode === 'system' ? 'light dark' : mode;
+  $$('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeSet === mode)));
+}
+$$('[data-theme-set]').forEach(b => b.addEventListener('click', () => { setTheme(b.dataset.themeSet); writeHash(); }));
+
+/* ------------------------------------------------------------ brand accent demo */
+$$('[data-accent]').forEach(b => b.addEventListener('click', () => {
+  root.style.setProperty('--brand-accent', b.dataset.accent);
+  root.style.setProperty('--accent-contrast', b.dataset.contrast);
+  $$('[data-accent]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+}));
+
+/* ------------------------------------------------------------ admin bits */
+$$('.a-nav-item').forEach(b => b.addEventListener('click', () => {
+  if (b.getAttribute('aria-current') === 'page') return;
+  toast('Only the Dashboard is mocked', 'i-dashboard');
+}));
+$$('svg[data-spark]').forEach(svg => {
+  const pts = svg.dataset.spark.split(',').map(Number), max = +svg.dataset.max || Math.max(...pts);
+  const W = 112, H = 30, step = W / (pts.length - 1);
+  const xy = pts.map((p, i) => [i * step, H - 3 - (p / max) * (H - 6)]);
+  const line = xy.map(([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1)).join(' ');
+  svg.innerHTML = `<path d="${line} L${W} ${H} L0 ${H} Z" fill="currentColor" opacity=".12"/><path d="${line}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+});
+
+/* ------------------------------------------------------------ clock */
+function tickClock() {
+  const t = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  $$('[data-clock]').forEach(c => { c.textContent = t; c.dateTime = new Date().toISOString(); });
+}
+tickClock(); setInterval(tickClock, 10000);
+
+/* ------------------------------------------------------------ kiosk hardening (§11.2) */
+$$('.kiosk').forEach(k => { k.addEventListener('contextmenu', e => e.preventDefault()); k.addEventListener('dragstart', e => e.preventDefault()); });
+
+/* ------------------------------------------------------------ navigation + URL hash */
+const DEFAULT_THEME = { panel: 'dark', advanced: 'dark', pin: 'dark', admin: 'system' };
+function writeHash() { history.replaceState(null, '', `#${S.screen}-${S.theme}`); }
+function go(screen, opts = {}) {
+  S.screen = screen;
+  $('#screen-panel').hidden = !(screen === 'panel' || screen === 'pin');
+  $('#screen-advanced').hidden = screen !== 'advanced';
+  $('#screen-admin').hidden = screen !== 'admin';
+  if (screen === 'pin') pinOpen(opts.prefill ?? 2); else pinClose();
+  if (screen === 'advanced') { selectTab(opts.tab || 'sound'); startCountdown(); } else stopCountdown();
+  $$('[data-go]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.go === screen)));
+  if (opts.theme) setTheme(opts.theme);
+  if (!opts.silent) writeHash();
+}
+$$('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
+function fromHash() {
+  const m = /^#(panel|advanced|pin|admin)(?:-(light|dark|system))?$/.exec(location.hash || '');
+  const screen = m ? m[1] : 'panel';
+  go(screen, { theme: (m && m[2]) || DEFAULT_THEME[screen], silent: true });
+}
+window.addEventListener('hashchange', fromHash);
+fromHash();
+})();
+</script>
+</body>
+</html>

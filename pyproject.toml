@@ -1,0 +1,76 @@
+[project]
+name = "automation-server"
+version = "0.1.0"
+description = "White-label control automation server: touch wall panels, an admin console and a PIN-gated advanced page driving lighting (QLC+) and audio (Behringer X32)."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Jason Duncan", email = "jason.matthew.duncan@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.146.0",
+    "pwdlib[argon2]>=0.3.1",
+    "pydantic-settings>=2.16.0",
+    "python-fasthtml>=0.14.13",
+    "python-osc>=1.10.2",
+    "sqlmodel>=0.0.48",
+    "tomli-w>=1.2.0",
+    "uvicorn[standard]>=0.54.0",
+    "websockets>=17.2",
+]
+
+[project.scripts]
+automation-server = "automation_server.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9.26,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.1",
+]
+
+# --------------------------------------------------------------------------- ruff
+[tool.ruff]
+target-version = "py313"
+line-length = 110
+src = ["src", "tests"]
+extend-exclude = ["docs"]  # prose; ruff would otherwise reformat code blocks inside Markdown
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "ASYNC", "S", "RUF"]
+# Typographic minus/multiplication signs are intentional in docs and UI strings ("−∞ dB", "3×4").
+allowed-confusables = ["−", "×", "–"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests: asserts are the point; fixed fake secrets and non-crypto randomness are fine.
+"tests/**" = ["S101", "S105", "S106", "S108", "S311"]
+# Protocol simulators model packet loss with a seeded PRNG and bind wherever they are told.
+"src/automation_server/simulators/**" = ["S104", "S311"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["automation_server"]
+
+# --------------------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+# Leaked sockets/files/sqlite connections fail the suite (ResourceWarning surfaces as unraisable).
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning", "error::ResourceWarning"]
+
+[tool.coverage.run]
+source = ["automation_server"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

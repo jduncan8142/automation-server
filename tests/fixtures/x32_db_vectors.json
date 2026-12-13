@@ -1,0 +1,466 @@
+{
+  "description": "X32 fader law vectors (Maillot PGM p.131, round-to-nearest quantization). Shared by core/mapping.py and the browser client (static/js/slider.js); null db means -inf. Readouts use the real minus sign U+2212.",
+  "rules": {
+    "fader_steps": 1024,
+    "send_steps": 161,
+    "float_to_db": "f>=0.5: 40f-30; f>=0.25: 80f-50; f>=0.0625: 160f-70; f>0: 480f-90; f<=0: -inf",
+    "quantize": "k = floor(f*(steps-1) + 0.5); f = k/(steps-1)",
+    "display": "-inf -> '−∞ dB'; else t = floor(|db|*10 + 0.5); t == 0 -> '0.0 dB'; sign is '−' (U+2212 MINUS SIGN) or '+'; '<sign><t//10>.<t%10> dB'",
+    "percent": "floor(clamp01(level)*100 + 0.5) + '%'"
+  },
+  "fader_float_to_db": [
+    {
+      "step": 0,
+      "float": 0.0,
+      "float32_hex": "00000000",
+      "db": null,
+      "display": "−∞ dB"
+    },
+    {
+      "step": 1,
+      "float": 0.0009775171065493646,
+      "float32_hex": "3a802008",
+      "db": -89.530792,
+      "display": "−89.5 dB"
+    },
+    {
+      "step": 2,
+      "float": 0.0019550342130987292,
+      "float32_hex": "3b002008",
+      "db": -89.061584,
+      "display": "−89.1 dB"
+    },
+    {
+      "step": 64,
+      "float": 0.06256109481915934,
+      "float32_hex": "3d802008",
+      "db": -59.990225,
+      "display": "−60.0 dB"
+    },
+    {
+      "step": 65,
+      "float": 0.0635386119257087,
+      "float32_hex": "3d822088",
+      "db": -59.833822,
+      "display": "−59.8 dB"
+    },
+    {
+      "step": 255,
+      "float": 0.24926686217008798,
+      "float32_hex": "3e7f3fd0",
+      "db": -30.117302,
+      "display": "−30.1 dB"
+    },
+    {
+      "step": 256,
+      "float": 0.25024437927663734,
+      "float32_hex": "3e802008",
+      "db": -29.98045,
+      "display": "−30.0 dB"
+    },
+    {
+      "step": 257,
+      "float": 0.2512218963831867,
+      "float32_hex": "3e80a028",
+      "db": -29.902248,
+      "display": "−29.9 dB"
+    },
+    {
+      "step": 511,
+      "float": 0.4995112414467253,
+      "float32_hex": "3effbff0",
+      "db": -10.039101,
+      "display": "−10.0 dB"
+    },
+    {
+      "step": 512,
+      "float": 0.5004887585532747,
+      "float32_hex": "3f002008",
+      "db": -9.98045,
+      "display": "−10.0 dB"
+    },
+    {
+      "step": 600,
+      "float": 0.5865102639296188,
+      "float32_hex": "3f162589",
+      "db": -6.539589,
+      "display": "−6.5 dB"
+    },
+    {
+      "step": 700,
+      "float": 0.6842619745845552,
+      "float32_hex": "3f2f2bcb",
+      "db": -2.629521,
+      "display": "−2.6 dB"
+    },
+    {
+      "step": 766,
+      "float": 0.7487781036168133,
+      "float32_hex": "3f3fafec",
+      "db": -0.048876,
+      "display": "0.0 dB"
+    },
+    {
+      "step": 767,
+      "float": 0.7497556207233627,
+      "float32_hex": "3f3feffc",
+      "db": -0.009775,
+      "display": "0.0 dB"
+    },
+    {
+      "step": 768,
+      "float": 0.750733137829912,
+      "float32_hex": "3f40300c",
+      "db": 0.029326,
+      "display": "0.0 dB"
+    },
+    {
+      "step": 769,
+      "float": 0.7517106549364614,
+      "float32_hex": "3f40701c",
+      "db": 0.068426,
+      "display": "+0.1 dB"
+    },
+    {
+      "step": 800,
+      "float": 0.7820136852394917,
+      "float32_hex": "3f48320d",
+      "db": 1.280547,
+      "display": "+1.3 dB"
+    },
+    {
+      "step": 844,
+      "float": 0.8250244379276638,
+      "float32_hex": "3f5334cd",
+      "db": 3.000978,
+      "display": "+3.0 dB"
+    },
+    {
+      "step": 895,
+      "float": 0.8748778103616813,
+      "float32_hex": "3f5ff7fe",
+      "db": 4.995112,
+      "display": "+5.0 dB"
+    },
+    {
+      "step": 1000,
+      "float": 0.9775171065493646,
+      "float32_hex": "3f7a3e90",
+      "db": 9.100684,
+      "display": "+9.1 dB"
+    },
+    {
+      "step": 1023,
+      "float": 1.0,
+      "float32_hex": "3f800000",
+      "db": 10.0,
+      "display": "+10.0 dB"
+    }
+  ],
+  "db_to_fader": [
+    {
+      "db": null,
+      "step": 0,
+      "float": 0.0
+    },
+    {
+      "db": -100.0,
+      "step": 0,
+      "float": 0.0
+    },
+    {
+      "db": -90.0,
+      "step": 0,
+      "float": 0.0
+    },
+    {
+      "db": -89.5,
+      "step": 1,
+      "float": 0.0009775171065493646
+    },
+    {
+      "db": -85.4,
+      "step": 10,
+      "float": 0.009775171065493646
+    },
+    {
+      "db": -70.0,
+      "step": 43,
+      "float": 0.042033235581622676
+    },
+    {
+      "db": -60.0,
+      "step": 64,
+      "float": 0.06256109481915934
+    },
+    {
+      "db": -45.0,
+      "step": 160,
+      "float": 0.15640273704789834
+    },
+    {
+      "db": -30.0,
+      "step": 256,
+      "float": 0.25024437927663734
+    },
+    {
+      "db": -20.0,
+      "step": 384,
+      "float": 0.375366568914956
+    },
+    {
+      "db": -10.0,
+      "step": 512,
+      "float": 0.5004887585532747
+    },
+    {
+      "db": -6.0,
+      "step": 614,
+      "float": 0.6001955034213099
+    },
+    {
+      "db": -3.0,
+      "step": 691,
+      "float": 0.6754643206256109
+    },
+    {
+      "db": 0.0,
+      "step": 767,
+      "float": 0.7497556207233627
+    },
+    {
+      "db": 3.0,
+      "step": 844,
+      "float": 0.8250244379276638
+    },
+    {
+      "db": 5.0,
+      "step": 895,
+      "float": 0.8748778103616813
+    },
+    {
+      "db": 10.0,
+      "step": 1023,
+      "float": 1.0
+    },
+    {
+      "db": 12.0,
+      "step": 1023,
+      "float": 1.0
+    }
+  ],
+  "db_to_send": [
+    {
+      "db": null,
+      "step": 0,
+      "float": 0.0
+    },
+    {
+      "db": -90.0,
+      "step": 0,
+      "float": 0.0
+    },
+    {
+      "db": -87.0,
+      "step": 1,
+      "float": 0.00625
+    },
+    {
+      "db": -60.0,
+      "step": 10,
+      "float": 0.0625
+    },
+    {
+      "db": -30.0,
+      "step": 40,
+      "float": 0.25
+    },
+    {
+      "db": -10.0,
+      "step": 80,
+      "float": 0.5
+    },
+    {
+      "db": 0.0,
+      "step": 120,
+      "float": 0.75
+    },
+    {
+      "db": 10.0,
+      "step": 160,
+      "float": 1.0
+    }
+  ],
+  "display_db": [
+    {
+      "db": null,
+      "text": "−∞ dB"
+    },
+    {
+      "db": -90.0,
+      "text": "−90.0 dB"
+    },
+    {
+      "db": -60.0,
+      "text": "−60.0 dB"
+    },
+    {
+      "db": -12.25,
+      "text": "−12.3 dB"
+    },
+    {
+      "db": -6.0,
+      "text": "−6.0 dB"
+    },
+    {
+      "db": -6.04,
+      "text": "−6.0 dB"
+    },
+    {
+      "db": -6.05,
+      "text": "−6.1 dB"
+    },
+    {
+      "db": -6.06,
+      "text": "−6.1 dB"
+    },
+    {
+      "db": -0.04,
+      "text": "0.0 dB"
+    },
+    {
+      "db": -0.0098,
+      "text": "0.0 dB"
+    },
+    {
+      "db": 0.0,
+      "text": "0.0 dB"
+    },
+    {
+      "db": 0.04,
+      "text": "0.0 dB"
+    },
+    {
+      "db": 0.05,
+      "text": "+0.1 dB"
+    },
+    {
+      "db": 1.25,
+      "text": "+1.3 dB"
+    },
+    {
+      "db": 4.995,
+      "text": "+5.0 dB"
+    },
+    {
+      "db": 10.0,
+      "text": "+10.0 dB"
+    }
+  ],
+  "display_percent": [
+    {
+      "level": 0.0,
+      "text": "0%"
+    },
+    {
+      "level": 0.004,
+      "text": "0%"
+    },
+    {
+      "level": 0.005,
+      "text": "1%"
+    },
+    {
+      "level": 0.25,
+      "text": "25%"
+    },
+    {
+      "level": 0.5,
+      "text": "50%"
+    },
+    {
+      "level": 0.62,
+      "text": "62%"
+    },
+    {
+      "level": 0.745,
+      "text": "75%"
+    },
+    {
+      "level": 0.999,
+      "text": "100%"
+    },
+    {
+      "level": 1.0,
+      "text": "100%"
+    }
+  ],
+  "float32_same_step": [
+    {
+      "double": 0.0009775171065493646,
+      "float32": 0.0009775171056389809,
+      "step": 1
+    },
+    {
+      "double": 0.24926686217008798,
+      "float32": 0.2492668628692627,
+      "step": 255
+    },
+    {
+      "double": 0.4995112414467253,
+      "float32": 0.4995112419128418,
+      "step": 511
+    },
+    {
+      "double": 0.5004887585532747,
+      "float32": 0.5004887580871582,
+      "step": 512
+    },
+    {
+      "double": 0.7497556207233627,
+      "float32": 0.7497556209564209,
+      "step": 767
+    },
+    {
+      "double": 0.8250244379276638,
+      "float32": 0.825024425983429,
+      "step": 844
+    },
+    {
+      "double": 0.9990224828934506,
+      "float32": 0.9990224838256836,
+      "step": 1022
+    }
+  ],
+  "pgm_reference": [
+    {
+      "note": "PGM p.145: table index 2 = step 1 = 0.0010 = -89.5 dB",
+      "step": 1,
+      "display": "−89.5 dB"
+    },
+    {
+      "note": "PGM p.13/p.149: +3 dB = step 844 = 0x3f5334cd",
+      "db": 3.0,
+      "step": 844,
+      "float32_hex": "3f5334cd"
+    },
+    {
+      "note": "PGM p.80: -85.4 dB is stored as -85.3 dB",
+      "db": -85.4,
+      "step": 10,
+      "display": "−85.3 dB"
+    },
+    {
+      "note": "cap 0.75 -> step 767 = -0.01 dB (shown 0.0 dB)",
+      "float": 0.75,
+      "step": 767,
+      "display": "0.0 dB"
+    },
+    {
+      "note": "cap 0.875 -> step 895 = +4.995 dB",
+      "float": 0.875,
+      "step": 895,
+      "display": "+5.0 dB"
+    }
+  ]
+}

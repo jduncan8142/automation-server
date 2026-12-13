@@ -1,0 +1,1655 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control Panel — Console mockup</title>
+<style>
+/* =====================================================================
+   TOKENS  (mirrors static/css/tokens.css; brand inputs come from /brand/theme.css)
+   ===================================================================== */
+:root {
+  color-scheme: light dark;                         /* data-theme="system" */
+
+  /* --- brand inputs (the ONLY thing a white-label org changes) --- */
+  --brand-accent: #2f6fed;
+  --brand-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --accent-contrast: #ffffff;                       /* server picks #fff / #0b0d12 by WCAG */
+
+  /* --- accent family, all derived from the single accent --- */
+  --accent: var(--brand-accent);
+  --accent-ink:  light-dark(color-mix(in oklab, var(--accent) 86%, #000), color-mix(in oklab, var(--accent) 60%, #fff));
+  --accent-soft: light-dark(color-mix(in oklab, var(--accent) 11%, transparent), color-mix(in oklab, var(--accent) 20%, transparent));
+  --accent-line: light-dark(color-mix(in oklab, var(--accent) 45%, transparent), color-mix(in oklab, var(--accent) 55%, transparent));
+  --focus:       light-dark(color-mix(in oklab, var(--accent) 90%, #000), color-mix(in oklab, var(--accent) 65%, #fff));
+
+  /* --- neutrals --- */
+  --bg:            light-dark(#eceef2, #0b0d12);
+  --surface:       light-dark(#ffffff, #12161d);
+  --surface-2:     light-dark(#f5f6f8, #181d26);
+  --surface-3:     light-dark(#e9ecf0, #202632);
+  --well:          light-dark(#e2e6eb, #07090d);
+  --readout-bg:    light-dark(#f3f5f8, #0a0d12);
+  --border:        light-dark(#d5d9e0, #242a35);
+  --border-strong: light-dark(#b6bdc8, #353d4b);
+  --hi:            light-dark(rgb(255 255 255 / .95), rgb(255 255 255 / .045));
+  --shadow-color:  light-dark(rgb(16 24 40 / .07), rgb(0 0 0 / .45));
+  --scrim:         light-dark(rgb(228 231 236 / .82), rgb(4 5 8 / .80));
+  --desk:          light-dark(#cfd3da, #030405);
+
+  --text:       light-dark(#0d1117, #eef1f6);
+  --text-muted: light-dark(#536072, #98a2b3);
+  --text-faint: light-dark(#6b7585, #788294);
+
+  /* --- status (always paired with an icon + word) --- */
+  --ok:          light-dark(#13804a, #3ccf7e);
+  --warn:        light-dark(#a35c00, #f5b041);
+  --danger:      light-dark(#c62f2f, #ff6b66);
+  --danger-fill: light-dark(#c62f2f, #d33a3a);
+  --danger-contrast: #ffffff;
+
+  /* --- fader cap --- */
+  --cap-top:    light-dark(#ffffff, #e8ecf2);
+  --cap-bot:    light-dark(#eceff3, #bfc7d3);
+  --cap-border: light-dark(#a9b1be, #05070a);
+  --tick:       light-dark(#9aa3b1, #3b4352);
+  --tick-major: light-dark(#6f7988, #5a6475);
+
+  /* --- shape & rhythm --- */
+  --radius: 16px; --radius-lg: 20px; --radius-sm: 12px; --radius-xs: 8px;
+  --tap-min: 56px; --gap: 12px;
+
+  /* --- motion --- */
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --dur-fast: 120ms; --dur: 150ms; --dur-slow: 180ms;
+
+  font-family: var(--brand-font);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* =====================================================================
+   BASE
+   ===================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--desk); color: var(--text);
+  font: 16px/1.35 var(--brand-font);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+button { font: inherit; color: inherit; }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+.num, .tnum { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1, "case" 1; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.i { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+/* =====================================================================
+   MOCKUP SWITCHER  (not part of the product)
+   ===================================================================== */
+.mk {
+  position: fixed; z-index: 1000; top: 0; left: 50%; translate: -50% 0;
+  display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 6px 0 12px;
+  background: #16181d; color: #c9ced8; border: 1px solid #2c3039; border-top: 0;
+  border-radius: 0 0 10px 10px; box-shadow: 0 6px 24px rgb(0 0 0 / .35);
+  font: 500 12px/1 ui-sans-serif, system-ui, sans-serif; color-scheme: dark;
+  transition: translate 160ms var(--ease), opacity 160ms var(--ease); white-space: nowrap;
+}
+.mk[data-collapsed="true"] { translate: -50% -110%; opacity: 0; }
+.mk[data-collapsed="true"]:focus-within, .mk[data-collapsed="true"].peek { translate: -50% 0; opacity: 1; }
+.mk-hot { position: fixed; z-index: 999; top: 0; left: 25%; right: 25%; height: 14px; }
+.mk-tag { color: #8a91a0; letter-spacing: .04em; }
+.mk-tag b { color: #e8ebf1; font-weight: 600; }
+.mk-g { display: flex; gap: 2px; padding: 2px; background: #0d0f12; border: 1px solid #2a2e36; border-radius: 7px; }
+.mk-g button {
+  height: 22px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent; color: #aab1be;
+  font: inherit; cursor: pointer;
+}
+.mk-g button:hover { color: #fff; }
+.mk-g button[aria-pressed="true"] { background: #2c313b; color: #fff; }
+.mk-sw { width: 22px; padding: 0 !important; display: grid; place-items: center; }
+.mk-sw i { width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px rgb(255 255 255 / .25); }
+.mk-sw[aria-pressed="true"] i { box-shadow: 0 0 0 2px #fff; }
+.mk-x { width: 24px; height: 24px; border: 0; background: transparent; color: #8a91a0; border-radius: 6px; cursor: pointer; font-size: 15px; line-height: 1; }
+.mk-x:hover { background: #2c313b; color: #fff; }
+.mk :focus-visible { outline: 2px solid #8fb4ff; outline-offset: 1px; }
+
+/* =====================================================================
+   STAGE
+   ===================================================================== */
+.stage { position: fixed; inset: var(--bar-h, 0px) 0 0 0; display: grid; grid-template: 100% / 100%; place-items: center; overflow: auto; }
+.screen { width: 100%; height: 100%; position: relative; overflow: hidden; background: var(--bg); color: var(--text); }
+.stage[data-frame="1280"] .screen { width: 1280px; height: 800px; flex: none; outline: 1px solid var(--border-strong); }
+.stage[data-frame="1024"] .screen { width: 1024px; height: 600px; flex: none; outline: 1px solid var(--border-strong); }
+
+/* =====================================================================
+   KIOSK SHELL
+   ===================================================================== */
+.kiosk { container: kiosk / size; user-select: none; -webkit-user-select: none; overscroll-behavior: none; touch-action: pan-x pan-y; -webkit-tap-highlight-color: transparent; }
+.k-wrap { height: 100%; display: grid; grid-template-rows: 64px minmax(0, 1fr) auto; }
+
+.k-head {
+  display: flex; align-items: center; gap: 14px; padding: 0 16px 0 20px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.k-brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.logo {
+  width: 40px; height: 40px; flex: none; border-radius: 11px; display: grid; place-items: center;
+  background: var(--text); color: var(--bg);
+}
+.logo svg { width: 24px; height: 24px; }
+.k-vr { width: 1px; height: 28px; background: var(--border); flex: none; }
+.k-title { font-size: 24px; font-weight: 650; letter-spacing: -.015em; white-space: nowrap; }
+.k-title .k-sub { color: var(--text-muted); font-weight: 500; }
+.k-title .k-sub::before { content: "·"; margin: 0 .35em 0 .3em; color: var(--text-faint); }
+.k-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.k-status { display: flex; gap: 8px; }
+
+.chip {
+  height: 44px; display: inline-flex; align-items: center; gap: 9px; padding: 0 15px 0 13px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);
+  font-size: 18px; white-space: nowrap;
+}
+.chip b { font-weight: 600; }
+.chip .chip-st { color: var(--text-muted); }
+.chip .i { width: 20px; height: 20px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: currentColor; box-shadow: 0 0 0 4px color-mix(in oklab, currentColor 18%, transparent); }
+.chip.ok .dot { color: var(--ok); }
+.chip.warn { border-color: color-mix(in oklab, var(--warn) 45%, var(--border)); }
+.chip.warn .i { color: var(--warn); }
+.chip.warn .chip-st { color: var(--warn); }
+.chip.timer { background: var(--accent-soft); border-color: var(--accent-line); }
+.chip.timer .i { color: var(--accent-ink); }
+.chip.timer b { min-width: 2.6em; text-align: right; }
+
+.k-clock { font-size: 24px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; padding: 0 4px; }
+.k-clock small { font-size: 16px; font-weight: 500; color: var(--text-muted); margin-left: 3px; }
+
+.k-btn {
+  min-width: var(--tap-min); height: var(--tap-min); display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 0 14px; border-radius: 14px; border: 1px solid var(--border-strong); background: var(--surface-2);
+  font-size: 20px; font-weight: 600; cursor: pointer;
+  box-shadow: inset 0 1px 0 var(--hi);
+  transition: background-color var(--dur) var(--ease), transform var(--dur-fast) var(--ease), border-color var(--dur) var(--ease);
+}
+.k-btn:active, .k-btn.is-pressed { transform: scale(.97); background: var(--surface-3); }
+.k-btn .i { width: 26px; height: 26px; }
+.k-btn.icon { padding: 0; width: var(--tap-min); }
+.k-btn.inverse { background: var(--text); color: var(--bg); border-color: var(--text); padding: 0 20px 0 16px; box-shadow: none; }
+.k-btn.inverse:active { background: color-mix(in oklab, var(--text) 85%, var(--bg)); }
+
+.k-foot {
+  height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 20px;
+  border-top: 1px solid var(--border); background: var(--surface); color: var(--text-muted); font-size: 16px;
+}
+.k-foot .i { width: 18px; height: 18px; vertical-align: -3px; margin-right: 8px; }
+.k-foot .k-conn { display: inline-flex; align-items: center; gap: 8px; }
+.k-foot .k-conn .dot { width: 8px; height: 8px; color: var(--ok); box-shadow: none; }
+
+/* --- cards --- */
+.k-card {
+  min-height: 0; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 14px 18px 18px; box-shadow: inset 0 1px 0 var(--hi), 0 1px 2px var(--shadow-color);
+}
+.k-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; margin-bottom: 12px; }
+.k-card-head h2, .k-card-head h3 { font-size: 18px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--text-muted); }
+.k-meta { font-size: 18px; color: var(--text-muted); white-space: nowrap; }
+.k-meta b { color: var(--text); font-weight: 600; }
+
+/* =====================================================================
+   PANEL MAIN
+   ===================================================================== */
+.p-main { min-height: 0; padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr) 352px; gap: 16px; }
+
+.tiles { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(96px, 1fr); gap: 16px; }
+
+.tile {
+  position: relative; isolation: isolate; overflow: hidden;
+  min-width: 120px; min-height: 96px; padding: 18px 20px 20px;
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 1fr auto; align-items: start;
+  text-align: left; cursor: pointer;
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: inset 0 1px 0 var(--hi);
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease),
+              box-shadow var(--dur) var(--ease), transform 90ms var(--ease);
+}
+.tile:active, .tile.is-pressed { transform: scale(.97); }
+.tile-icon {
+  width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center;
+  background: var(--surface); border: 1px solid var(--border);
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.tile-icon .i { width: 34px; height: 34px; stroke-width: 1.6; }
+.tile-state { justify-self: end; display: inline-flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 600; height: 30px; }
+.tile-label { grid-column: 1 / -1; align-self: end; display: flex; flex-direction: column; gap: 4px; }
+.tile-name { font-size: 30px; font-weight: 650; letter-spacing: -.02em; line-height: 1.1; }
+.tile-hint { font-size: 16px; font-weight: 500; color: var(--text-muted); }
+
+/* state indicator: hollow ring (idle) -> check badge (active) */
+.ind { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--border-strong); flex: none; }
+.ind .i { width: 18px; height: 18px; stroke-width: 3; opacity: 0; }
+
+.tile.is-active {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-contrast);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .2), 0 10px 28px -14px var(--accent);
+}
+.tile.is-active .tile-icon { background: color-mix(in oklab, var(--accent-contrast) 14%, transparent); border-color: color-mix(in oklab, var(--accent-contrast) 24%, transparent); }
+.tile.is-active .tile-hint { color: color-mix(in oklab, var(--accent-contrast) 78%, transparent); }
+.tile.is-active .ind { background: var(--accent-contrast); border-color: var(--accent-contrast); color: var(--accent); }
+.tile.is-active .ind .i { opacity: 1; }
+
+.tile.is-pending { border-color: var(--accent); animation: pend 1.1s var(--ease) infinite; }
+.tile.is-pending .tile-state { color: var(--accent-ink); }
+@keyframes pend { 0%, 100% { box-shadow: inset 0 1px 0 var(--hi), 0 0 0 0 var(--accent-line); } 50% { box-shadow: inset 0 1px 0 var(--hi), 0 0 0 5px var(--accent-soft); } }
+.spin { width: 24px; height: 24px; animation: spin .8s linear infinite; }
+.spin circle { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 40 100; }
+@keyframes spin { to { rotate: 360deg; } }
+
+.tile.nudge { animation: nudge 260ms var(--ease); }
+@keyframes nudge { 25% { translate: -4px 0; } 60% { translate: 3px 0; } 100% { translate: 0 0; } }
+
+/* hold-to-confirm (Off) */
+.hold-ring { width: 28px; height: 28px; rotate: -90deg; }
+.hold-ring circle { fill: none; stroke-width: 2.5; }
+.hold-ring .trk { stroke: var(--border-strong); }
+.hold-ring .prg { stroke: var(--accent-ink); stroke-linecap: round; stroke-dasharray: 69.12; stroke-dashoffset: 69.12; transition: stroke-dashoffset 160ms var(--ease); }
+.tile.holding .hold-ring .prg { stroke-dashoffset: 0; transition: stroke-dashoffset 800ms linear; }
+.tile[data-hold]::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; background: var(--accent-soft);
+  transform-origin: left center; scale: 0 1; transition: scale 160ms var(--ease);
+}
+.tile.holding::after { scale: 1 1; transition: scale 800ms linear; }
+.tile.holding { border-color: var(--accent-line); }
+
+/* --- readout window --- */
+.readout {
+  display: flex; align-items: baseline; justify-content: center; gap: 8px;
+  height: 64px; padding: 0 16px; border-radius: var(--radius-sm);
+  background: var(--readout-bg); border: 1px solid var(--border);
+  box-shadow: inset 0 1px 3px var(--shadow-color);
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.readout .ro-num { font-size: 40px; font-weight: 600; letter-spacing: -.02em; line-height: 62px; font-variant-numeric: tabular-nums; }
+.readout .ro-unit { font-size: 18px; font-weight: 600; color: var(--text-muted); }
+.readout.is-live { border-color: var(--accent-line); color: var(--accent-ink); }
+.is-muted .readout .ro-num { color: var(--text-faint); }
+
+.vol-card .k-card-head { margin-bottom: 10px; }
+.vol-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.fader-wrap { flex: 1; min-height: 0; display: flex; justify-content: center; }
+
+/* =====================================================================
+   FADER  (custom role="slider", relative drag)
+   ===================================================================== */
+.fader {
+  --thumb-h: 44px; --thumb-w: 64px; --zone-x: 46px; --zone-w: 76px; --ext: calc(var(--thumb-h) / 2 - 6px);
+  --v: 0; --cap: 1;
+  position: relative; width: 196px; height: 100%; min-height: 220px; flex: none;
+  touch-action: none; cursor: grab; border-radius: 14px;
+}
+.fader:focus-visible { outline-offset: 6px; }
+.fader.is-dragging { cursor: grabbing; }
+.fader-rail { position: absolute; left: 0; right: 0; top: calc(var(--thumb-h) / 2); bottom: calc(var(--thumb-h) / 2); }
+.fader-slot {
+  position: absolute; left: calc(var(--zone-x) + var(--zone-w) / 2 - 5px); width: 10px;
+  top: calc(var(--ext) * -1); bottom: calc(var(--ext) * -1);
+  border-radius: 5px; background: var(--well); overflow: hidden;
+  box-shadow: inset 0 1px 2px var(--shadow-color), 0 0 0 1px var(--border);
+}
+.fader-fill {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  height: calc(var(--ext) + var(--v) * (100% - 2 * var(--ext)));
+  background: linear-gradient(0deg, color-mix(in oklab, var(--accent) 80%, transparent), var(--accent));
+  -webkit-mask: repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 5px);
+          mask: repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 5px);
+  transition: background-color var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+.fader-capzone {
+  position: absolute; left: 0; right: 0; top: 0;
+  height: calc(var(--ext) + (1 - var(--cap)) * (100% - 2 * var(--ext)));
+  background: repeating-linear-gradient(-45deg, var(--tick) 0 1.5px, transparent 1.5px 5px);
+  opacity: .8;
+}
+.tick {
+  --tc: var(--tick); position: absolute; left: var(--zone-x); width: var(--zone-w); height: 1px;
+  bottom: calc(var(--p) * 100%); translate: 0 50%;
+  background: linear-gradient(90deg, var(--tc) 0 calc(50% - 11px), transparent 0 calc(50% + 11px), var(--tc) 0);
+}
+.tick.minor { left: calc(var(--zone-x) + 16px); width: calc(var(--zone-w) - 32px); }
+.tick.major { --tc: var(--tick-major); }
+.tick.unity { --tc: var(--text-muted); height: 2px; }
+.tick.cap { --tc: var(--accent-ink); height: 2px; left: calc(var(--zone-x) - 2px); width: calc(var(--zone-w) + 4px); background: var(--tc); }
+.tick-l {
+  position: absolute; right: calc(100% - var(--zone-x) + 7px); bottom: calc(var(--p) * 100%); translate: 0 50%;
+  font-size: 13px; line-height: 1; font-weight: 500; color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.tick-l.unity { color: var(--text); font-weight: 700; font-size: 14px; }
+.cap-pill {
+  position: absolute; left: calc(var(--zone-x) + var(--zone-w) + 7px); bottom: calc(var(--cap) * 100%); translate: 0 50%;
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px 0 5px; border-radius: 6px;
+  font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--accent-ink);
+  background: var(--accent-soft); border: 1px solid var(--accent-line); white-space: nowrap;
+}
+.cap-pill .i { width: 13px; height: 13px; stroke-width: 2.4; }
+.fader-thumb {
+  position: absolute; left: calc(var(--zone-x) + (var(--zone-w) - var(--thumb-w)) / 2);
+  width: var(--thumb-w); height: var(--thumb-h); bottom: calc(var(--v) * 100%); translate: 0 50%;
+  border-radius: 9px; background: linear-gradient(180deg, var(--cap-top), var(--cap-bot));
+  border: 1px solid var(--cap-border);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .75), 0 4px 10px -3px rgb(0 0 0 / .5), 0 1px 1px rgb(0 0 0 / .25);
+  transition: box-shadow var(--dur) var(--ease);
+}
+.fader-thumb::before {
+  content: ""; position: absolute; inset: 7px 10px; border-radius: 2px;
+  background: repeating-linear-gradient(180deg, rgb(0 0 0 / .16) 0 1px, transparent 1px 5px);
+}
+.fader-thumb::after {
+  content: ""; position: absolute; left: 5px; right: 5px; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px;
+  background: var(--accent); box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 60%, #000);
+}
+.fader.is-dragging .fader-thumb, .fader:focus-visible .fader-thumb {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .75), 0 0 0 4px var(--accent-line), 0 6px 16px -4px rgb(0 0 0 / .55);
+}
+.fader:not(.is-dragging) .fader-thumb { transition: box-shadow var(--dur) var(--ease), bottom var(--dur-fast) var(--ease); }
+.fader:not(.is-dragging) .fader-fill { transition: height var(--dur-fast) var(--ease), opacity var(--dur) var(--ease); }
+.is-muted .fader-fill { background: var(--text-faint); opacity: .45; }
+.is-muted .fader-thumb::after { background: var(--text-faint); box-shadow: none; }
+.is-muted .fader-slot { opacity: .7; }
+
+/* --- mute --- */
+.mute {
+  height: 64px; width: 100%; flex: none; display: flex; align-items: center; justify-content: center; gap: 12px;
+  border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface-2);
+  font-size: 20px; font-weight: 600; cursor: pointer; box-shadow: inset 0 1px 0 var(--hi);
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease), transform 90ms var(--ease);
+}
+.mute .i { width: 26px; height: 26px; }
+.mute:active, .mute.is-pressed { transform: scale(.97); }
+.mute[aria-pressed="true"] {
+  background: var(--danger-fill); border-color: var(--danger-fill); color: var(--danger-contrast);
+  letter-spacing: .08em; font-weight: 750; box-shadow: inset 0 1px 0 rgb(255 255 255 / .18);
+}
+
+/* =====================================================================
+   ADVANCED
+   ===================================================================== */
+.screen[data-screen="advanced"] .k-head { box-shadow: inset 0 3px 0 var(--accent); }
+.a-body { min-height: 0; padding: 16px 20px 20px; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 16px; }
+.a-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+
+.seg {
+  display: inline-flex; padding: 4px; gap: 4px; border-radius: 16px;
+  background: var(--well); border: 1px solid var(--border);
+}
+.seg button {
+  height: 48px; min-width: 148px; padding: 0 22px; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  border: 1px solid transparent; border-radius: 12px; background: transparent; color: var(--text-muted);
+  font-size: 19px; font-weight: 600; cursor: pointer;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.seg button .i { width: 22px; height: 22px; }
+.seg button[aria-selected="true"], .seg button[aria-pressed="true"] {
+  background: var(--surface); color: var(--text); border-color: var(--border-strong);
+  box-shadow: inset 0 1px 0 var(--hi), 0 1px 3px var(--shadow-color);
+}
+.seg button[aria-selected="true"] .i, .seg button[aria-pressed="true"] .i { color: var(--accent-ink); }
+
+.a-ctx { display: flex; align-items: center; gap: 10px; font-size: 16px; color: var(--text-muted); text-align: right; }
+.a-ctx .i { width: 20px; height: 20px; color: var(--warn); }
+.a-ctx b { color: var(--text); font-weight: 600; }
+
+.strips { min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.strip {
+  min-height: 0; display: flex; flex-direction: column; gap: 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 14px 14px 14px; box-shadow: inset 0 1px 0 var(--hi), 0 1px 2px var(--shadow-color);
+}
+.strip-head { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.strip-ico { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted); flex: none; }
+.strip-ico .i { width: 18px; height: 18px; }
+.strip-head h3 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.strip-bus { margin-left: auto; font-size: 14px; font-weight: 600; letter-spacing: .04em; color: var(--text-faint); white-space: nowrap; }
+.strip .readout { height: 56px; }
+.strip .readout .ro-num { font-size: 32px; line-height: 54px; }
+.strip .readout .ro-unit { font-size: 17px; }
+.flag { display: flex; align-items: center; justify-content: center; gap: 7px; height: 22px; font-size: 15px; font-weight: 600; color: var(--text-faint); white-space: nowrap; }
+.flag .i { width: 17px; height: 17px; }
+.flag.danger { color: var(--danger); letter-spacing: .06em; }
+.flag.assumed { color: var(--text-muted); }
+.diamond { width: 11px; height: 11px; border: 2px solid currentColor; rotate: 45deg; border-radius: 2px; }
+.strip .mute { height: 60px; }
+
+/* advanced: lights tab */
+.al-grid { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; }
+.al-grid .tiles .tile-name { font-size: 26px; }
+.k-btn.sm { height: 48px; font-size: 18px; padding: 0 16px 0 12px; border-radius: 12px; }
+.k-btn.sm .i { width: 22px; height: 22px; }
+
+/* advanced: panel tab */
+.ap-grid { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: auto auto; align-content: start; gap: 12px; overflow: auto; }
+.ap-grid .k-card.span { grid-row: span 2; }
+.seg.lg { width: 100%; }
+.seg.lg button { flex: 1; height: 64px; min-width: 0; flex-direction: column; gap: 4px; font-size: 18px; }
+.seg.lg button .i { width: 24px; height: 24px; }
+.ap-note { margin-top: 12px; font-size: 16px; color: var(--text-muted); }
+.dev-list { display: flex; flex-direction: column; }
+.dev { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 16px 0; border-top: 1px solid var(--border); }
+.dev:first-child { border-top: 0; padding-top: 4px; }
+.dev-ico { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted); }
+.dev-name { font-size: 18px; font-weight: 600; }
+.dev-sub { font-size: 15px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.st { display: inline-flex; align-items: center; gap: 7px; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.st .i { width: 18px; height: 18px; }
+.st .dot { width: 9px; height: 9px; box-shadow: none; }
+.st.ok { color: var(--ok); } .st.warn { color: var(--warn); } .st.off { color: var(--text-muted); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 10px 20px; font-size: 17px; }
+.kv dt { color: var(--text-muted); }
+.kv dd { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* =====================================================================
+   PIN SHEET
+   ===================================================================== */
+.pin {
+  position: absolute; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px;
+  background: var(--scrim); -webkit-backdrop-filter: blur(14px) saturate(.9); backdrop-filter: blur(14px) saturate(.9);
+  animation: fade var(--dur-slow) var(--ease);
+}
+.pin.instant, .pin.instant .pin-card { animation: none; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; translate: 0 14px; } }
+.pin-card {
+  position: relative; width: min(880px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 40px; align-items: center;
+  padding: 40px 40px 40px 48px; border-radius: 28px;
+  background: var(--surface); border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 var(--hi), 0 30px 80px -20px var(--shadow-color), 0 0 0 1px var(--shadow-color);
+  animation: rise var(--dur-slow) var(--ease);
+}
+.pin-card:focus-visible { outline: none; }
+.pin-info { display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; align-self: stretch; }
+.pin-lock { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); border: 1px solid var(--accent-line); margin-bottom: 22px; }
+.pin-lock .i { width: 28px; height: 28px; }
+.pin-title { font-size: 32px; font-weight: 700; letter-spacing: -.02em; }
+.pin-lede { margin-top: 8px; font-size: 18px; color: var(--text-muted); }
+.pin-dots { display: flex; gap: 16px; margin: 34px 0 14px; }
+.pin-dots i {
+  width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border-strong); background: transparent;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), scale var(--dur-fast) var(--ease);
+}
+.pin-dots i.on { background: var(--text); border-color: var(--text); scale: 1.06; }
+.pin-dots.err { animation: shake 360ms var(--ease); }
+.pin-dots.err i { border-color: var(--danger); }
+.pin-dots.err i.on { background: var(--danger); }
+.pin-dots.ok i { background: var(--ok); border-color: var(--ok); }
+@keyframes shake { 20% { translate: -10px 0; } 40% { translate: 9px 0; } 60% { translate: -6px 0; } 80% { translate: 3px 0; } }
+.pin-msg { min-height: 26px; display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; color: var(--text-muted); }
+.pin-msg.err { color: var(--danger); }
+.pin-msg .i { width: 20px; height: 20px; }
+.pin-foot { margin-top: auto; padding-top: 24px; display: flex; align-items: center; gap: 16px; }
+.pin-foot small { font-size: 15px; color: var(--text-faint); }
+.keypad { display: grid; grid-template-columns: repeat(3, 108px); grid-auto-rows: 80px; gap: 12px; }
+.key {
+  display: grid; place-items: center; border-radius: 16px; cursor: pointer;
+  background: var(--surface-2); border: 1px solid var(--border); box-shadow: inset 0 1px 0 var(--hi), 0 1px 1px var(--shadow-color);
+  font-size: 32px; font-weight: 600; font-variant-numeric: tabular-nums;
+  transition: background-color 90ms var(--ease), transform 90ms var(--ease), border-color 90ms var(--ease);
+}
+.key:active, .key.is-pressed { transform: scale(.96); background: var(--surface-3); border-color: var(--border-strong); }
+.key .i { width: 30px; height: 30px; }
+.key.fn { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-muted); }
+.key.fn:active, .key.fn.is-pressed { background: var(--surface-2); }
+.key.go { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.key.go .i { stroke-width: 2.6; }
+.key:disabled { opacity: .4; cursor: default; }
+
+/* =====================================================================
+   ADMIN
+   ===================================================================== */
+.admin { container: admin / size; font-size: 14px; }
+.ad-wrap { height: 100%; display: grid; grid-template-columns: 236px minmax(0, 1fr); }
+.ad-side { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--border); }
+.ad-brand { display: flex; align-items: center; gap: 11px; height: 60px; padding: 0 18px; border-bottom: 1px solid var(--border); flex: none; }
+.ad-brand .logo { width: 32px; height: 32px; border-radius: 9px; }
+.ad-brand .logo svg { width: 19px; height: 19px; }
+.ad-brand b { display: block; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.ad-brand span { display: block; font-size: 12px; color: var(--text-muted); }
+.ad-nav { flex: 1; overflow: auto; padding: 10px 10px; }
+.ad-nav h4 { margin: 12px 10px 6px; font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--text-faint); }
+.ad-nav h4:first-child { margin-top: 4px; }
+.ad-nav a {
+  position: relative; display: flex; align-items: center; gap: 11px; height: 36px; padding: 0 10px; border-radius: 8px;
+  color: var(--text-muted); text-decoration: none; font-weight: 500;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.ad-nav a .i { width: 18px; height: 18px; stroke-width: 1.9; }
+.ad-nav a:hover { background: var(--surface-2); color: var(--text); }
+.ad-nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.ad-nav a[aria-current="page"]::before { content: ""; position: absolute; left: -10px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.ad-nav .cnt { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.ad-nav .cnt.warn { display: inline-flex; align-items: center; gap: 4px; color: var(--warn); }
+.ad-nav .cnt.warn .i { width: 13px; height: 13px; stroke-width: 2.4; }
+.ad-side-foot { padding: 12px 18px 14px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-faint); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.ad-side-foot b { color: var(--text-muted); font-weight: 600; }
+
+.ad-main { min-width: 0; min-height: 0; display: grid; grid-template-rows: 60px minmax(0, 1fr); }
+.ad-head { display: flex; align-items: center; gap: 14px; padding: 0 24px; border-bottom: 1px solid var(--border); background: color-mix(in oklab, var(--surface) 82%, transparent); }
+.ad-crumb { font-size: 14px; color: var(--text-muted); }
+.ad-crumb b { color: var(--text); font-weight: 600; }
+.ad-crumb span { margin: 0 8px; color: var(--text-faint); }
+.ad-head-r { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.live { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 650; letter-spacing: .04em; color: var(--ok); background: color-mix(in oklab, var(--ok) 12%, transparent); border: 1px solid color-mix(in oklab, var(--ok) 30%, transparent); }
+.live .dot { width: 7px; height: 7px; box-shadow: none; animation: blink 2s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+.tseg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.tseg button { width: 32px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); cursor: pointer; transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+.tseg button .i { width: 16px; height: 16px; stroke-width: 2; }
+.tseg button:hover { color: var(--text); }
+.tseg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border-strong), 0 1px 2px var(--shadow-color); }
+.ad-vr { width: 1px; height: 24px; background: var(--border); }
+.user { display: inline-flex; align-items: center; gap: 9px; height: 36px; padding: 0 8px 0 4px; border: 0; border-radius: 10px; background: transparent; cursor: pointer; }
+.user:hover { background: var(--surface-2); }
+.avatar { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--surface-3); border: 1px solid var(--border-strong); }
+.user b { font-size: 13px; font-weight: 600; display: block; text-align: left; }
+.user small { font-size: 11px; color: var(--text-muted); display: block; text-align: left; }
+.user .i { width: 16px; height: 16px; color: var(--text-muted); }
+
+.ad-content { container: adc / inline-size; overflow: auto; padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 14px; }
+.ad-title { display: flex; align-items: flex-end; gap: 16px; }
+.ad-title h1 { font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+.ad-title p { margin-top: 3px; color: var(--text-muted); font-size: 14px; }
+.ad-title .acts { margin-left: auto; display: flex; gap: 8px; }
+.btn {
+  height: 36px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 9px; cursor: pointer;
+  border: 1px solid var(--border-strong); background: var(--surface); font-size: 13px; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 1px 2px var(--shadow-color); transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.btn:hover { background: var(--surface-2); }
+.btn .i { width: 16px; height: 16px; stroke-width: 2; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.btn.primary:hover { background: color-mix(in oklab, var(--accent) 90%, #000); }
+.btn.ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--text-muted); padding: 0 10px; }
+.btn.ghost:hover { background: var(--surface-2); color: var(--text); }
+.btn.xs { height: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+
+.ad-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 1px 2px var(--shadow-color); min-width: 0; }
+.ad-card-h { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--border); }
+.ad-card-h h2 { font-size: 14px; font-weight: 650; }
+.ad-card-h .sub { font-size: 12px; color: var(--text-muted); }
+.ad-card-h .r { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+
+.ad-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.ad-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ad-card.grow { flex: 1; min-height: 0; overflow: hidden; }
+.health { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.hc { padding: 11px 14px 11px; display: flex; flex-direction: column; gap: 8px; }
+.hc-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hc-ico { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted); flex: none; }
+.hc-ico .i { width: 17px; height: 17px; }
+.hc-name { font-size: 13.5px; font-weight: 650; line-height: 1.25; }
+.hc-drv { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 650; white-space: nowrap; flex: none; }
+.pill .i { width: 13px; height: 13px; stroke-width: 2.4; }
+.pill .dot { width: 7px; height: 7px; box-shadow: none; }
+.pill.ok { color: var(--ok); background: color-mix(in oklab, var(--ok) 12%, transparent); }
+.pill.warn { color: var(--warn); background: color-mix(in oklab, var(--warn) 14%, transparent); }
+.pill.off { color: var(--text-muted); background: var(--surface-2); border: 1px solid var(--border); }
+.pill.acc { color: var(--accent-ink); background: var(--accent-soft); }
+.upbar { display: flex; gap: 2px; height: 14px; align-items: stretch; }
+.upbar i { flex: 1; border-radius: 2px; background: var(--ok); opacity: .85; }
+.upbar i.w { background: var(--warn); opacity: 1; }
+.upbar i.o { background: var(--danger); opacity: 1; }
+.hc-detail { font-size: 12.5px; color: var(--text-muted); border-top: 1px solid var(--border); padding-top: 9px; display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-detail b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.hc-detail.warn { color: var(--warn); }
+.hc-detail .i { width: 14px; height: 14px; stroke-width: 2.2; flex: none; }
+.integ { display: flex; flex-direction: column; gap: 0; }
+.integ li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--text-muted); }
+.integ li:first-child { border-top: 0; padding-top: 2px; }
+.integ li b { margin-left: auto; color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 5px; }
+.integ li .i { width: 15px; height: 15px; stroke-width: 2.2; }
+.integ .okc { color: var(--ok); }
+.integ .warnc { color: var(--warn); }
+
+/* live control strip */
+.lc { padding: 10px 16px 12px; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 10px 24px; }
+.lc-row4 { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; padding-top: 10px; border-top: 1px solid var(--border); }
+.lc-lab { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.lc-name { font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.lc-lab code { font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text-faint); }
+.lc-val { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.sseg { display: flex; padding: 3px; gap: 3px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.sseg button {
+  flex: 1; height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid transparent; border-radius: 7px;
+  background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.sseg button:hover { color: var(--text); }
+.sseg button .i { width: 15px; height: 15px; stroke-width: 2.4; }
+.sseg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
+.sseg button.is-pending { border-color: var(--accent); color: var(--accent-ink); }
+.lvl { display: flex; align-items: center; gap: 10px; }
+.lvl .hs { flex: 1; }
+.mbtn {
+  height: 30px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border-radius: 7px; cursor: pointer; flex: none;
+  border: 1px solid var(--border-strong); background: var(--surface); font-size: 11.5px; font-weight: 650; color: var(--text-muted);
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.mbtn .i { width: 15px; height: 15px; stroke-width: 2.1; }
+.mbtn[aria-pressed="true"] { background: var(--danger-fill); border-color: var(--danger-fill); color: var(--danger-contrast); letter-spacing: .05em; }
+
+/* horizontal slider (admin) */
+.hs { --v: 0; position: relative; height: 30px; touch-action: none; cursor: grab; border-radius: 8px; min-width: 60px; }
+.hs.is-dragging { cursor: grabbing; }
+.hs-rail { position: absolute; left: 9px; right: 9px; top: 0; bottom: 0; }
+.hs-track { position: absolute; left: -9px; right: -9px; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: var(--well); box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; }
+.hs-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(9px + var(--v) * (100% - 18px)); background: var(--accent); }
+.hs-unity { position: absolute; top: 50%; width: 2px; height: 14px; margin: -7px 0 0 -1px; left: calc(var(--u) * 100%); background: var(--tick-major); border-radius: 1px; }
+.hs-thumb {
+  position: absolute; top: 50%; left: calc(var(--v) * 100%); width: 18px; height: 26px; translate: -50% -50%;
+  border-radius: 6px; background: linear-gradient(180deg, var(--cap-top), var(--cap-bot)); border: 1px solid var(--cap-border);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .7), 0 2px 5px -1px rgb(0 0 0 / .4);
+}
+.hs-thumb::after { content: ""; position: absolute; top: 4px; bottom: 4px; left: 50%; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+.hs.is-dragging .hs-thumb, .hs:focus-visible .hs-thumb { box-shadow: 0 0 0 3px var(--accent-line), 0 2px 5px -1px rgb(0 0 0 / .4); }
+.hs:focus-visible { outline-offset: 2px; }
+.is-muted .hs-fill { background: var(--text-faint); opacity: .5; }
+.is-muted .hs-thumb::after { background: var(--text-faint); }
+.is-muted .lc-val { color: var(--text-faint); }
+
+table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
+.t th { text-align: left; font-size: 11.5px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--text-faint); padding: 10px 16px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.t td { padding: 10px 16px; border-bottom: 1px solid var(--border); vertical-align: top; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.t tr:last-child td { border-bottom: 0; }
+.t tbody tr:hover td { background: var(--surface-2); }
+.t .pn b { display: block; font-weight: 650; font-size: 13.5px; }
+.t .pn small { color: var(--text-muted); font-size: 12px; }
+.t .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--text-muted); }
+.t .muted { color: var(--text-muted); }
+.t .sub2 { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 11.5px; color: var(--text-muted); }
+.t .sub2.acc { color: var(--accent-ink); font-weight: 600; }
+.t .sub2 .i { width: 12px; height: 12px; stroke-width: 2.4; }
+.t td .pill { margin-left: 0; }
+
+.audit li { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 3px 10px; padding: 9px 16px; border-bottom: 1px solid var(--border); }
+.audit li:last-child { border-bottom: 0; }
+.audit time { grid-row: span 2; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; padding-top: 2px; }
+.audit .ev { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.audit code { font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 4px 6px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted); white-space: nowrap; }
+.audit code.bad { color: var(--danger); border-color: color-mix(in oklab, var(--danger) 35%, var(--border)); background: color-mix(in oklab, var(--danger) 8%, transparent); }
+.audit code.good { color: var(--ok); border-color: color-mix(in oklab, var(--ok) 30%, var(--border)); }
+.audit .what { font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.audit .who { font-size: 12px; color: var(--text-muted); }
+
+/* =====================================================================
+   RESPONSIVE  (container queries on each screen; no JS)
+   ===================================================================== */
+@container kiosk (max-width: 1180px) {
+  .screen[data-screen="advanced"] .chip.ok .chip-st { display: none; }
+}
+@container kiosk (max-width: 1100px) {
+  .p-main { grid-template-columns: minmax(0, 1fr) 312px; padding: 16px; gap: 12px; }
+  .a-body { padding: 12px 16px 16px; gap: 12px; }
+  .a-ctx .a-ctx-long { display: none; }
+  .tile-name { font-size: 26px; }
+  .seg button { min-width: 128px; padding: 0 16px; }
+  .al-grid { grid-template-columns: minmax(0, 1fr) 260px; }
+  .pin-card { gap: 28px; padding: 32px; }
+}
+@container kiosk (max-height: 700px) {
+  .k-wrap { grid-template-rows: 56px minmax(0, 1fr) auto; }
+  .k-foot { display: none; }
+  .p-main { padding-block: 12px; }
+  .k-card { padding: 10px 14px 14px; }
+  .k-card-head { min-height: 32px; margin-bottom: 8px; }
+  .tiles { gap: 12px; }
+  .tile { padding: 14px 16px 16px; }
+  .tile-icon { width: 48px; height: 48px; border-radius: 12px; }
+  .tile-icon .i { width: 26px; height: 26px; }
+  .tile-name { font-size: 24px; }
+  .readout { height: 54px; }
+  .readout .ro-num { font-size: 34px; line-height: 52px; }
+  .vol-body { gap: 10px; }
+  .mute { height: 56px; }
+  .chip { height: 40px; }
+  .a-body { padding-block: 12px; gap: 12px; }
+  .seg button { height: 46px; }
+  .strip { padding: 10px 12px 12px; gap: 8px; }
+  .strip .readout { height: 46px; }
+  .strip .readout .ro-num { font-size: 26px; line-height: 44px; }
+  .strip .flag { display: none; }
+  .strip .mute { height: 56px; }
+  .strip-head { min-height: 28px; }
+  .fader { --thumb-h: 40px; --thumb-w: 60px; min-height: 200px; }
+  .tick-l.opt { display: none; }
+  .pin { padding: 12px; }
+  .pin-card { padding: 24px 28px; border-radius: 24px; }
+  .pin-lock { width: 48px; height: 48px; margin-bottom: 14px; }
+  .pin-title { font-size: 28px; }
+  .pin-dots { margin: 22px 0 10px; }
+  .keypad { grid-template-columns: repeat(3, 96px); grid-auto-rows: 76px; gap: 10px; }
+  .seg.lg button { height: 56px; }
+  .dev { padding: 10px 0; }
+}
+@container kiosk (max-width: 900px) {
+  .k-status { display: none; }
+}
+@container admin (max-width: 1180px) {
+  .ad-wrap { grid-template-columns: 208px minmax(0, 1fr); }
+}
+@container adc (max-width: 900px) {
+  .ad-grid { grid-template-columns: 1fr; }
+  .ad-card.grow { overflow: visible; }
+}
+@container adc (max-width: 560px) {
+  .health, .lc, .lc-row4 { grid-template-columns: 1fr; }
+  .ad-title { flex-wrap: wrap; }
+}
+@container admin (max-width: 900px) {
+  .ad-wrap { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .ad-side { flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--border); }
+  .ad-nav { display: flex; gap: 2px; overflow-x: auto; padding: 8px; }
+  .ad-nav h4, .ad-side-foot { display: none; }
+  .ad-nav a { flex: none; }
+  .ad-brand { border-bottom: 0; }
+}
+
+/* =====================================================================
+   REDUCED MOTION
+   ===================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  .tile.is-pending { animation: none !important; outline: 2px dashed var(--accent); outline-offset: -6px; }
+  .spin { animation: none !important; }
+  .tile:active, .tile.is-pressed, .k-btn:active, .mute:active, .key:active { transform: none; }
+  /* hold progress is functional feedback, not decoration: keep the ring, drop the sweep */
+  .tile.holding .hold-ring .prg { transition-duration: 800ms !important; }
+  .tile[data-hold]::after { display: none; }
+  .live .dot { animation: none !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- ===================== SVG SPRITE (Lucide-style, ISC) ===================== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="i-sun-dim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 4h.01M20 12h.01M12 20h.01M4 12h.01M17.66 6.34h.01M17.66 17.66h.01M6.34 17.66h.01M6.34 6.34h.01"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+  <symbol id="i-volume-x" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><path d="M10 2h4"/><path d="m12 14 3-3"/><circle cx="12" cy="14" r="8"/></symbol>
+  <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M10 5a2 2 0 0 0-1.34.52l-6.33 5.74a1 1 0 0 0 0 1.48l6.33 5.74A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="m12 9 6 6M18 9l-6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-dashboard" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+  <symbol id="i-tablet" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M18 12h.01"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 10-10c0 2.5-2 4-4.5 4H15a2 2 0 0 0-1.5 3.3c.4.5.5 1 .5 1.4 0 .8-.9 1.3-2 1.3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="11" cy="7" r="1.2"/><circle cx="16" cy="8.5" r="1.2"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6M10 22h4"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><rect width="16" height="20" x="4" y="2" rx="2"/><circle cx="12" cy="14" r="4"/><path d="M12 6h.01M12 14h.01"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+  <symbol id="logo-mark" viewBox="0 0 24 24"><path d="M4 18V6M9 18V10M14 18V4M19 18v-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></symbol>
+</svg>
+
+<!-- ===================== MOCKUP SWITCHER (outside the design) ===================== -->
+<div class="mk-hot" id="mkHot" aria-hidden="true"></div>
+<div class="mk" id="mk" data-collapsed="false" role="toolbar" aria-label="Mockup switcher">
+  <span class="mk-tag"><b>B · Console</b> mockup</span>
+  <div class="mk-g" role="group" aria-label="Screen">
+    <button type="button" data-go="panel">Panel</button>
+    <button type="button" data-go="advanced">Advanced</button>
+    <button type="button" data-go="pin">PIN</button>
+    <button type="button" data-go="admin">Admin</button>
+  </div>
+  <div class="mk-g" role="group" aria-label="Theme">
+    <button type="button" data-theme-option="light">Light</button>
+    <button type="button" data-theme-option="system">System</button>
+    <button type="button" data-theme-option="dark">Dark</button>
+  </div>
+  <div class="mk-g" role="group" aria-label="Brand accent">
+    <button type="button" class="mk-sw" data-accent="#2f6fed" style="--c:#2f6fed" title="Default blue #2f6fed"><i></i></button>
+    <button type="button" class="mk-sw" data-accent="#0b7a70" style="--c:#0b7a70" title="Teal #0b7a70"><i></i></button>
+    <button type="button" class="mk-sw" data-accent="#6d4aff" style="--c:#6d4aff" title="Violet #6d4aff"><i></i></button>
+    <button type="button" class="mk-sw" data-accent="#e08a1e" style="--c:#e08a1e" title="Amber #e08a1e (dark text)"><i></i></button>
+  </div>
+  <div class="mk-g" role="group" aria-label="Viewport">
+    <button type="button" data-frame="fit">Fit</button>
+    <button type="button" data-frame="1280">1280×800</button>
+    <button type="button" data-frame="1024">1024×600</button>
+  </div>
+  <button type="button" class="mk-x" id="mkHide" title="Hide switcher (press S to toggle; hover the top edge to peek)">×</button>
+</div>
+
+<main class="stage" id="stage" data-frame="fit">
+
+<!-- =====================================================================
+     1 + 3. PANEL MAIN  (/panel/gym)  — PIN sheet lives inside as an overlay
+     ===================================================================== -->
+<section class="screen kiosk" data-screen="panel" aria-label="Gym wall panel">
+ <div class="k-wrap">
+  <header class="k-head">
+    <div class="k-brand">
+      <span class="logo" role="img" aria-label="Organization logo"><svg><use href="#logo-mark"/></svg></span>
+      <span class="k-vr"></span>
+      <h1 class="k-title">Gym</h1>
+    </div>
+    <div class="k-right">
+      <div class="k-status" role="status" aria-label="Device status">
+        <span class="chip ok" aria-label="Lights: online"><span class="dot"></span><b>Lights</b><span class="chip-st">Online</span></span>
+        <span class="chip warn" aria-label="Sound: degraded, no live updates" title="X32: no live updates"><svg class="i"><use href="#i-alert"/></svg><b>Sound</b><span class="chip-st">Degraded</span></span>
+      </div>
+      <span class="k-vr"></span>
+      <time class="k-clock tnum" data-clock>7:42<small>PM</small></time>
+      <button type="button" class="k-btn icon" data-open-pin aria-label="Advanced controls (PIN required)"><svg class="i"><use href="#i-gear"/></svg></button>
+    </div>
+  </header>
+
+  <div class="p-main">
+    <section class="k-card" aria-labelledby="h-lights">
+      <header class="k-card-head">
+        <h2 id="h-lights">Lights</h2>
+        <span class="k-meta">Scene <b data-scene-meta>Full</b></span>
+      </header>
+      <div class="tiles" role="group" aria-label="Lighting scenes" data-scenes>
+        <button type="button" class="tile is-active" aria-pressed="true" data-scene="Full">
+          <span class="tile-icon"><svg class="i"><use href="#i-sun"/></svg></span>
+          <span class="tile-state"></span>
+          <span class="tile-label"><span class="tile-name">Full</span></span>
+        </button>
+        <button type="button" class="tile" aria-pressed="false" data-scene="Half Court">
+          <span class="tile-icon"><svg class="i"><use href="#i-sun-dim"/></svg></span>
+          <span class="tile-state"></span>
+          <span class="tile-label"><span class="tile-name">Half Court</span></span>
+        </button>
+        <button type="button" class="tile" aria-pressed="false" data-scene="Game">
+          <span class="tile-icon"><svg class="i"><use href="#i-trophy"/></svg></span>
+          <span class="tile-state"></span>
+          <span class="tile-label"><span class="tile-name">Game</span></span>
+        </button>
+        <button type="button" class="tile" aria-pressed="false" data-scene="Off" data-hold aria-describedby="off-hint">
+          <span class="tile-icon"><svg class="i"><use href="#i-power"/></svg></span>
+          <span class="tile-state"></span>
+          <span class="tile-label"><span class="tile-name">Off</span><span class="tile-hint" id="off-hint" data-hold-hint>Hold to turn all lights off</span></span>
+        </button>
+      </div>
+    </section>
+
+    <section class="k-card vol-card" aria-labelledby="h-vol" data-channel>
+      <header class="k-card-head">
+        <h2 id="h-vol">Volume</h2>
+        <span class="k-meta">Max <b class="tnum">0 dB</b></span>
+      </header>
+      <div class="vol-body">
+        <div class="readout" id="ro-main" aria-hidden="true"><span class="ro-num">−6.0</span><span class="ro-unit">dB</span></div>
+        <div class="fader-wrap">
+          <div class="fader" role="slider" tabindex="0" aria-label="Volume" aria-orientation="vertical"
+               data-value="0.6" data-cap="0.75" data-display="db" data-readout="ro-main"></div>
+        </div>
+        <button type="button" class="mute" data-mute aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-txt">Mute</span></button>
+      </div>
+    </section>
+  </div>
+
+  <footer class="k-foot">
+    <span><svg class="i"><use href="#i-phone"/></svg>Need help? Text the AV team.</span>
+    <span class="k-conn"><span class="dot"></span>Connected</span>
+  </footer>
+ </div>
+
+  <!-- PIN sheet -->
+  <div class="pin" id="pin" role="dialog" aria-modal="true" aria-labelledby="pin-title" hidden>
+    <div class="pin-card" tabindex="-1">
+      <div class="pin-info">
+        <span class="pin-lock"><svg class="i"><use href="#i-lock"/></svg></span>
+        <h2 class="pin-title" id="pin-title">Advanced controls</h2>
+        <p class="pin-lede">Enter the 6-digit PIN to continue.</p>
+        <div class="pin-dots" id="pinDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <p class="pin-msg" id="pinMsg" aria-live="assertive"></p>
+        <div class="pin-foot">
+          <button type="button" class="k-btn" data-close-pin><svg class="i"><use href="#i-x"/></svg>Cancel</button>
+          <small>Closes after 30 s without input</small>
+        </div>
+      </div>
+      <div class="keypad" role="group" aria-label="PIN keypad">
+        <button type="button" class="key" data-k="1">1</button>
+        <button type="button" class="key" data-k="2">2</button>
+        <button type="button" class="key" data-k="3">3</button>
+        <button type="button" class="key" data-k="4">4</button>
+        <button type="button" class="key" data-k="5">5</button>
+        <button type="button" class="key" data-k="6">6</button>
+        <button type="button" class="key" data-k="7">7</button>
+        <button type="button" class="key" data-k="8">8</button>
+        <button type="button" class="key" data-k="9">9</button>
+        <button type="button" class="key fn" data-k="del" aria-label="Delete last digit"><svg class="i"><use href="#i-backspace"/></svg></button>
+        <button type="button" class="key" data-k="0">0</button>
+        <button type="button" class="key go" data-k="ok" aria-label="Submit PIN"><svg class="i"><use href="#i-check"/></svg></button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =====================================================================
+     2. ADVANCED  (/panel/gym/advanced)
+     ===================================================================== -->
+<section class="screen kiosk" data-screen="advanced" aria-label="Gym advanced controls" hidden>
+ <div class="k-wrap">
+  <header class="k-head">
+    <div class="k-brand">
+      <span class="logo" role="img" aria-label="Organization logo"><svg><use href="#logo-mark"/></svg></span>
+      <span class="k-vr"></span>
+      <h1 class="k-title">Gym<span class="k-sub">Advanced</span></h1>
+    </div>
+    <div class="k-right">
+      <div class="k-status" role="status" aria-label="Device status">
+        <span class="chip ok" aria-label="Lights: online"><span class="dot"></span><b>Lights</b><span class="chip-st">Online</span></span>
+        <span class="chip warn" aria-label="Sound: degraded, no live updates"><svg class="i"><use href="#i-alert"/></svg><b>Sound</b><span class="chip-st">Degraded</span></span>
+      </div>
+      <span class="chip timer" role="timer" aria-live="off"><svg class="i"><use href="#i-timer"/></svg><span class="chip-st">Returns in</span><b class="tnum" data-countdown>1:42</b></span>
+      <button type="button" class="k-btn inverse" data-exit><svg class="i"><use href="#i-exit"/></svg>Exit</button>
+    </div>
+  </header>
+
+  <div class="a-body">
+    <div class="a-bar">
+      <div class="seg" role="tablist" aria-label="Advanced sections">
+        <button type="button" role="tab" id="tab-lights" aria-controls="tp-lights" aria-selected="false" tabindex="-1"><svg class="i"><use href="#i-bulb"/></svg>Lights</button>
+        <button type="button" role="tab" id="tab-sound" aria-controls="tp-sound" aria-selected="true"><svg class="i"><use href="#i-sliders"/></svg>Sound</button>
+        <button type="button" role="tab" id="tab-panel" aria-controls="tp-panel" aria-selected="false" tabindex="-1"><svg class="i"><use href="#i-tablet"/></svg>Panel</button>
+      </div>
+      <div class="a-ctx" data-ctx="sound">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <span><b>X32 gym console</b> · No live updates<span class="a-ctx-long"> · polling every 2 s</span></span>
+      </div>
+      <div class="a-ctx" data-ctx="lights" hidden><span><b>QLC+ lighting</b> · Online<span class="a-ctx-long"> · feedback from web API</span></span></div>
+      <div class="a-ctx" data-ctx="panel" hidden><span><b>gym</b> · paired kiosk<span class="a-ctx-long"> · 192.0.2.31</span></span></div>
+    </div>
+
+    <!-- Sound -->
+    <div class="strips" role="tabpanel" id="tp-sound" aria-labelledby="tab-sound">
+      <article class="strip" data-channel>
+        <header class="strip-head"><span class="strip-ico"><svg class="i"><use href="#i-volume"/></svg></span><h3>Volume</h3><span class="strip-bus">MAIN LR</span></header>
+        <div class="readout" id="ro-a1" aria-hidden="true"><span class="ro-num">+1.2</span><span class="ro-unit">dB</span></div>
+        <div class="flag">Max +5 dB</div>
+        <div class="fader-wrap"><div class="fader" role="slider" tabindex="0" aria-label="Volume" aria-orientation="vertical" data-value="0.78" data-cap="0.875" data-display="db" data-readout="ro-a1"></div></div>
+        <button type="button" class="mute" data-mute aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-txt">Mute</span></button>
+      </article>
+      <article class="strip" data-channel>
+        <header class="strip-head"><span class="strip-ico"><svg class="i"><use href="#i-mic"/></svg></span><h3>Mics</h3><span class="strip-bus">DCA 1</span></header>
+        <div class="readout" id="ro-a2" aria-hidden="true"><span class="ro-num">−4.0</span><span class="ro-unit">dB</span></div>
+        <div class="flag">Max 0 dB</div>
+        <div class="fader-wrap"><div class="fader" role="slider" tabindex="0" aria-label="Mics" aria-orientation="vertical" data-value="0.65" data-cap="0.75" data-display="db" data-readout="ro-a2"></div></div>
+        <button type="button" class="mute" data-mute aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-txt">Mute</span></button>
+      </article>
+      <article class="strip is-muted" data-channel>
+        <header class="strip-head"><span class="strip-ico"><svg class="i"><use href="#i-music"/></svg></span><h3>Music</h3><span class="strip-bus">DCA 2</span></header>
+        <div class="readout" id="ro-a3" aria-hidden="true"><span class="ro-num">−8.5</span><span class="ro-unit">dB</span></div>
+        <div class="flag danger" data-flag-muted><svg class="i"><use href="#i-volume-x"/></svg>MUTED</div>
+        <div class="fader-wrap"><div class="fader" role="slider" tabindex="0" aria-label="Music" aria-orientation="vertical" data-value="0.5375" data-cap="0.75" data-display="db" data-readout="ro-a3"></div></div>
+        <button type="button" class="mute" data-mute aria-pressed="true"><svg class="i"><use href="#i-volume-x"/></svg><span class="mute-txt">MUTED</span></button>
+      </article>
+      <article class="strip" data-channel>
+        <header class="strip-head"><span class="strip-ico"><svg class="i"><use href="#i-speaker"/></svg></span><h3>Lobby</h3><span class="strip-bus">MTX 1</span></header>
+        <div class="readout" id="ro-a4" aria-hidden="true"><span class="ro-num">−12.0</span><span class="ro-unit">dB</span></div>
+        <div class="flag assumed" title="Sent, but not yet confirmed by the console"><span class="diamond"></span>Assumed</div>
+        <div class="fader-wrap"><div class="fader" role="slider" tabindex="0" aria-label="Lobby speakers" aria-orientation="vertical" data-value="0.475" data-cap="0.75" data-display="db" data-readout="ro-a4"></div></div>
+        <button type="button" class="mute" data-mute aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-txt">Mute</span></button>
+      </article>
+    </div>
+
+    <!-- Lights -->
+    <div class="al-grid" role="tabpanel" id="tp-lights" aria-labelledby="tab-lights" hidden>
+      <section class="k-card">
+        <header class="k-card-head">
+          <h3>Scenes</h3>
+          <button type="button" class="k-btn sm" data-resend><svg class="i"><use href="#i-refresh"/></svg>Re-send</button>
+        </header>
+        <div class="tiles" role="group" aria-label="Lighting scenes" data-scenes>
+          <button type="button" class="tile is-active" aria-pressed="true" data-scene="Full"><span class="tile-icon"><svg class="i"><use href="#i-sun"/></svg></span><span class="tile-state"></span><span class="tile-label"><span class="tile-name">Full</span></span></button>
+          <button type="button" class="tile" aria-pressed="false" data-scene="Half Court"><span class="tile-icon"><svg class="i"><use href="#i-sun-dim"/></svg></span><span class="tile-state"></span><span class="tile-label"><span class="tile-name">Half Court</span></span></button>
+          <button type="button" class="tile" aria-pressed="false" data-scene="Game"><span class="tile-icon"><svg class="i"><use href="#i-trophy"/></svg></span><span class="tile-state"></span><span class="tile-label"><span class="tile-name">Game</span></span></button>
+          <button type="button" class="tile" aria-pressed="false" data-scene="Off" data-hold><span class="tile-icon"><svg class="i"><use href="#i-power"/></svg></span><span class="tile-state"></span><span class="tile-label"><span class="tile-name">Off</span><span class="tile-hint" data-hold-hint>Hold to turn all lights off</span></span></button>
+        </div>
+      </section>
+      <article class="strip" data-channel>
+        <header class="strip-head"><span class="strip-ico"><svg class="i"><use href="#i-sun"/></svg></span><h3>Brightness</h3><span class="strip-bus">GM</span></header>
+        <div class="readout" id="ro-b1" aria-hidden="true"><span class="ro-num">80</span><span class="ro-unit">%</span></div>
+        <div class="flag">Re-asserted after QLC+ restarts</div>
+        <div class="fader-wrap"><div class="fader" role="slider" tabindex="0" aria-label="Brightness" aria-orientation="vertical" data-value="0.8" data-display="pct" data-readout="ro-b1"></div></div>
+      </article>
+    </div>
+
+    <!-- Panel -->
+    <div class="ap-grid" role="tabpanel" id="tp-panel" aria-labelledby="tab-panel" hidden>
+      <section class="k-card">
+        <header class="k-card-head"><h3>Theme</h3></header>
+        <div class="seg lg" role="group" aria-label="Panel theme">
+          <button type="button" data-theme-option="light"><svg class="i"><use href="#i-sun"/></svg>Light</button>
+          <button type="button" data-theme-option="system"><svg class="i"><use href="#i-monitor"/></svg>System</button>
+          <button type="button" data-theme-option="dark"><svg class="i"><use href="#i-moon"/></svg>Dark</button>
+        </div>
+        <p class="ap-note">Applies to this panel only. Saved on the server.</p>
+      </section>
+      <section class="k-card span">
+        <header class="k-card-head">
+          <h3>Devices</h3>
+          <button type="button" class="k-btn sm"><svg class="i"><use href="#i-refresh"/></svg>Re-sync devices</button>
+        </header>
+        <ul class="dev-list">
+          <li class="dev"><span class="dev-ico"><svg class="i"><use href="#i-server"/></svg></span><div><div class="dev-name">X32 gym console</div><div class="dev-sub">192.0.2.10 · no live updates, polling 2 s</div></div><span class="st warn"><svg class="i"><use href="#i-alert"/></svg>Degraded</span></li>
+          <li class="dev"><span class="dev-ico"><svg class="i"><use href="#i-bulb"/></svg></span><div><div class="dev-name">QLC+ lighting (OSC commands)</div><div class="dev-sub">192.0.2.5:7700 · health from web API</div></div><span class="st ok"><span class="dot"></span>Online</span></li>
+          <li class="dev"><span class="dev-ico"><svg class="i"><use href="#i-activity"/></svg></span><div><div class="dev-name">QLC+ lighting (web API)</div><div class="dev-sub">192.0.2.5:9999 · connected 3 h 12 m</div></div><span class="st ok"><span class="dot"></span>Online</span></li>
+        </ul>
+      </section>
+      <section class="k-card">
+        <header class="k-card-head"><h3>This panel</h3></header>
+        <dl class="kv">
+          <dt>Panel</dt><dd>gym · paired 12 Oct</dd>
+          <dt>Address</dt><dd>192.0.2.31</dd>
+          <dt>Build</dt><dd>2026.10.18-a1c3</dd>
+          <dt>Dim after</dt><dd>2:00</dd>
+          <dt>Return home after</dt><dd>2:00</dd>
+        </dl>
+      </section>
+    </div>
+  </div>
+ </div>
+</section>
+
+<!-- =====================================================================
+     4. ADMIN DASHBOARD  (/admin)
+     ===================================================================== -->
+<section class="screen admin" data-screen="admin" aria-label="Admin dashboard" hidden>
+ <div class="ad-wrap">
+  <aside class="ad-side">
+    <div class="ad-brand">
+      <span class="logo" role="img" aria-label="Organization logo"><svg><use href="#logo-mark"/></svg></span>
+      <div><b>Control Panel</b><span>Riverside Hall</span></div>
+    </div>
+    <nav class="ad-nav" aria-label="Admin">
+      <h4>Operate</h4>
+      <a href="#" aria-current="page"><svg class="i"><use href="#i-dashboard"/></svg>Dashboard</a>
+      <a href="#"><svg class="i"><use href="#i-tablet"/></svg>Panels<span class="cnt">2</span></a>
+      <a href="#"><svg class="i"><use href="#i-sliders"/></svg>Controls<span class="cnt">10</span></a>
+      <a href="#"><svg class="i"><use href="#i-server"/></svg>Devices<span class="cnt warn" title="1 device degraded"><svg class="i"><use href="#i-alert"/></svg>1</span></a>
+      <h4>Access</h4>
+      <a href="#"><svg class="i"><use href="#i-users"/></svg>Users<span class="cnt">3</span></a>
+      <a href="#"><svg class="i"><use href="#i-shield"/></svg>Security</a>
+      <a href="#"><svg class="i"><use href="#i-history"/></svg>Audit</a>
+      <h4>Configure</h4>
+      <a href="#"><svg class="i"><use href="#i-gear"/></svg>Settings</a>
+      <a href="#"><svg class="i"><use href="#i-palette"/></svg>Brand</a>
+      <a href="#"><svg class="i"><use href="#i-cpu"/></svg>System</a>
+    </nav>
+    <div class="ad-side-foot"><b>v1.0.0</b> · build 2026.10.18-a1c3<br>Server up 6 d 4 h · DB 2.4 MB</div>
+  </aside>
+
+  <div class="ad-main">
+    <header class="ad-head">
+      <div class="ad-crumb">Overview<span>/</span><b>Dashboard</b></div>
+      <div class="ad-head-r">
+        <span class="live" title="Receiving live updates"><span class="dot"></span>LIVE</span>
+        <div class="tseg" role="group" aria-label="Theme">
+          <button type="button" data-theme-option="light" title="Light"><svg class="i"><use href="#i-sun"/></svg><span class="sr-only">Light</span></button>
+          <button type="button" data-theme-option="system" title="System"><svg class="i"><use href="#i-monitor"/></svg><span class="sr-only">System</span></button>
+          <button type="button" data-theme-option="dark" title="Dark"><svg class="i"><use href="#i-moon"/></svg><span class="sr-only">Dark</span></button>
+        </div>
+        <span class="ad-vr"></span>
+        <button type="button" class="user" aria-label="Account menu"><span class="avatar">JD</span><span><b>Jason</b><small>admin</small></span><svg class="i"><use href="#i-chev"/></svg></button>
+      </div>
+    </header>
+
+    <div class="ad-content">
+      <div class="ad-title">
+        <div>
+          <h1>Dashboard</h1>
+          <p>3 devices · 10 controls · 2 panels</p>
+        </div>
+        <div class="acts">
+          <button type="button" class="btn"><svg class="i"><use href="#i-check-circle"/></svg>Run validation</button>
+          <button type="button" class="btn primary"><svg class="i"><use href="#i-key"/></svg>Pair a kiosk</button>
+        </div>
+      </div>
+
+      <div class="ad-grid">
+        <div class="ad-col">
+          <div class="health">
+            <article class="ad-card hc">
+              <div class="hc-top">
+                <span class="hc-ico"><svg class="i"><use href="#i-server"/></svg></span>
+                <span class="pill warn"><svg class="i"><use href="#i-alert"/></svg>Degraded</span>
+              </div>
+              <div><div class="hc-name">X32 gym console</div><div class="hc-drv">x32.osc · 192.0.2.10:10023</div></div>
+              <div class="upbar" data-up="ooooooooooooooooooooooooooooooooooooooooowwwwwww"></div>
+              <div class="hc-detail warn"><svg class="i"><use href="#i-alert"/></svg>No live updates since 19:12 · polling 2 s</div>
+            </article>
+            <article class="ad-card hc">
+              <div class="hc-top">
+                <span class="hc-ico"><svg class="i"><use href="#i-bulb"/></svg></span>
+                <span class="pill ok"><span class="dot"></span>Online</span>
+              </div>
+              <div><div class="hc-name">QLC+ lighting (OSC commands)</div><div class="hc-drv">qlcplus.osc · 192.0.2.5:7700</div></div>
+              <div class="upbar" data-up="oooooooooooooooooxoooooooooooooooooooooooooooooo"></div>
+              <div class="hc-detail">Last command <b>19:42:08</b> · via web API health</div>
+            </article>
+            <article class="ad-card hc">
+              <div class="hc-top">
+                <span class="hc-ico"><svg class="i"><use href="#i-activity"/></svg></span>
+                <span class="pill ok"><span class="dot"></span>Online</span>
+              </div>
+              <div><div class="hc-name">QLC+ lighting (web API)</div><div class="hc-drv">qlcplus.ws · ws://192.0.2.5:9999</div></div>
+              <div class="upbar" data-up="oooooooooooooooooxoooooooooooooooooooooooooooooo"></div>
+              <div class="hc-detail">Connected <b>3 h 12 m</b> · 4 functions</div>
+            </article>
+            <article class="ad-card hc">
+              <div class="hc-top">
+                <span class="hc-ico"><svg class="i"><use href="#i-shield"/></svg></span>
+                <span class="pill ok"><svg class="i"><use href="#i-check"/></svg>Valid</span>
+              </div>
+              <div><div class="hc-name">Integrity</div><div class="hc-drv">Last validation 19:00</div></div>
+              <ul class="integ">
+                <li>Broken bindings<b class="okc"><svg class="i"><use href="#i-check"/></svg>0</b></li>
+                <li>Active lockouts<b class="okc"><svg class="i"><use href="#i-check"/></svg>0</b></li>
+                <li>PIN failures, last hour<b class="warnc"><svg class="i"><use href="#i-alert"/></svg>1</b></li>
+              </ul>
+            </article>
+          </div>
+
+          <section class="ad-card">
+            <header class="ad-card-h">
+              <h2>Live controls</h2><span class="sub">Applied immediately · audited</span>
+              <div class="r"><button type="button" class="btn ghost xs"><svg class="i"><use href="#i-sliders"/></svg>Edit</button></div>
+            </header>
+            <div class="lc">
+              <div>
+                <div class="lc-lab"><span class="lc-name">Lights</span><code>gym.lights</code></div>
+                <div class="sseg" role="group" aria-label="Lights scene" data-sseg>
+                  <button type="button" aria-pressed="true"><svg class="i"><use href="#i-check"/></svg>Full</button>
+                  <button type="button" aria-pressed="false">Half Court</button>
+                  <button type="button" aria-pressed="false">Game</button>
+                  <button type="button" aria-pressed="false">Off</button>
+                </div>
+              </div>
+              <div>
+                <div class="lc-lab"><span class="lc-name">Brightness</span><span class="lc-val" id="lv-b">80%</span></div>
+                <div class="lvl"><div class="hs" role="slider" tabindex="0" aria-label="Brightness" data-value="0.8" data-display="pct" data-readout="lv-b"></div><button type="button" class="mbtn" title="Re-send to QLC+"><svg class="i"><use href="#i-refresh"/></svg>Re-send</button></div>
+              </div>
+              <div class="lc-row4">
+                <div data-channel>
+                  <div class="lc-lab"><span class="lc-name">Volume</span><span class="lc-val" id="lv-1">−6.0 dB</span></div>
+                  <div class="lvl"><div class="hs" role="slider" tabindex="0" aria-label="Volume" data-value="0.6" data-display="db" data-readout="lv-1"></div><button type="button" class="mbtn" data-mute aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-txt">Mute</span></button></div>
+                </div>
+                <div data-channel>
+                  <div class="lc-lab"><span class="lc-name">Mics</span><span class="lc-val" id="lv-2">−4.0 dB</span></div>
+                  <div class="lvl"><div class="hs" role="slider" tabindex="0" aria-label="Mics" data-value="0.65" data-display="db" data-readout="lv-2"></div><button type="button" class="mbtn" data-mute aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-txt">Mute</span></button></div>
+                </div>
+                <div data-channel class="is-muted">
+                  <div class="lc-lab"><span class="lc-name">Music</span><span class="lc-val" id="lv-3">−8.5 dB</span></div>
+                  <div class="lvl"><div class="hs" role="slider" tabindex="0" aria-label="Music" data-value="0.5375" data-display="db" data-readout="lv-3"></div><button type="button" class="mbtn" data-mute aria-pressed="true"><svg class="i"><use href="#i-volume-x"/></svg><span class="mute-txt">MUTED</span></button></div>
+                </div>
+                <div data-channel>
+                  <div class="lc-lab"><span class="lc-name">Lobby</span><span class="lc-val" id="lv-4">−12.0 dB</span></div>
+                  <div class="lvl"><div class="hs" role="slider" tabindex="0" aria-label="Lobby speakers" data-value="0.475" data-display="db" data-readout="lv-4"></div><button type="button" class="mbtn" data-mute aria-pressed="false"><svg class="i"><use href="#i-volume"/></svg><span class="mute-txt">Mute</span></button></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="ad-col">
+          <section class="ad-card">
+            <header class="ad-card-h"><h2>Connected panels</h2><span class="sub">1 of 2 online</span><div class="r"><button type="button" class="btn ghost xs">Manage</button></div></header>
+            <table class="t">
+              <thead><tr><th>Panel</th><th>Address · build</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td class="pn"><b>Gym</b><small>Wall panel</small></td>
+                  <td><span class="mono">192.0.2.31</span><small class="sub2 mono">2026.10.18-a1c3</small></td>
+                  <td><span class="pill ok"><span class="dot"></span>Online</span><small class="sub2 acc"><svg class="i"><use href="#i-unlock"/></svg>Advanced · 1:42</small></td>
+                </tr>
+                <tr>
+                  <td class="pn"><b>Gym</b><small>Spare tablet</small></td>
+                  <td><span class="mono">192.0.2.44</span><small class="sub2 mono">2026.10.11-9f2e</small></td>
+                  <td><span class="pill off"><svg class="i"><use href="#i-x-circle"/></svg>Offline</span><small class="sub2">seen 3 d ago</small></td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+          <section class="ad-card grow">
+            <header class="ad-card-h"><h2>Recent activity</h2><div class="r"><button type="button" class="btn ghost xs">Audit log</button></div></header>
+            <ol class="audit">
+              <li><time>19:42:08</time><div class="ev"><code>control_command</code><span class="what">Lights → Full</span></div><span class="who">panel gym</span></li>
+              <li><time>19:41:51</time><div class="ev"><code class="good">pin_ok</code><span class="what">Advanced unlocked</span></div><span class="who">panel gym · 2 min idle / 15 min max</span></li>
+              <li><time>19:41:40</time><div class="ev"><code class="bad">pin_fail</code><span class="what">Incorrect PIN</span></div><span class="who">panel gym · attempt 1 of 4</span></li>
+              <li><time>19:31:02</time><div class="ev"><code>control_command</code><span class="what">Music → muted</span></div><span class="who">jason · dashboard</span></li>
+              <li><time>19:28:44</time><div class="ev"><code>control_command</code><span class="what">Volume −5.2 → −6.0 dB</span></div><span class="who">panel gym</span></li>
+              <li><time>18:58:12</time><div class="ev"><code class="good">login_ok</code><span class="what">Signed in</span></div><span class="who">jason · 192.0.2.50</span></li>
+            </ol>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+ </div>
+</section>
+
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const root = document.documentElement;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const MINUS = '−';
+
+  /* ---------------- X32 fader law (float 0..1 <-> dB) ---------------- */
+  const toDb = f => f <= 0 ? -Infinity : f >= .5 ? f * 40 - 30 : f >= .25 ? f * 80 - 50 : f >= .0625 ? f * 160 - 70 : f * 480 - 90;
+  const fromDb = d => d === -Infinity ? 0 : d >= -10 ? (d + 30) / 40 : d >= -30 ? (d + 50) / 80 : d >= -60 ? (d + 70) / 160 : Math.max(0, (d + 90) / 480);
+  const fmtDb = f => {
+    const d = toDb(f);
+    if (!isFinite(d) || d < -89.9) return MINUS + '∞';
+    const r = Math.round(d * 10) / 10;
+    if (r === 0) return '0.0';
+    return (r > 0 ? '+' : MINUS) + Math.abs(r).toFixed(1);
+  };
+  const fmt = (f, kind) => kind === 'pct' ? String(Math.round(f * 100)) : fmtDb(f);
+  const unit = kind => kind === 'pct' ? '%' : 'dB';
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  /* ---------------- interaction: demo goes "live" on first touch ---------------- */
+  let live = false;
+  const goLive = () => { if (live) return; live = true; tickClock(); setInterval(tickClock, 1000); };
+  addEventListener('pointerdown', goLive, { once: true, capture: true });
+  addEventListener('keydown', e => { if (e.key !== 's' && e.key !== 'S') goLive(); }, { capture: true });
+
+  function tickClock() {
+    const d = new Date(); let h = d.getHours(); const m = String(d.getMinutes()).padStart(2, '0');
+    const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
+    $$('[data-clock]').forEach(el => { el.innerHTML = `${h}:${m}<small>${ap}</small>`; });
+    if (screen === 'advanced') {
+      remain = Math.max(0, remain - 1);
+      renderCountdown();
+      if (remain === 0) show('panel');
+    }
+  }
+
+  /* ---------------- Fader (role=slider, relative drag) ---------------- */
+  function buildScale(rail, kind, cap) {
+    const frag = document.createDocumentFragment();
+    const add = (cls, p, label, lcls) => {
+      const t = document.createElement('i'); t.className = 'tick ' + cls; t.style.setProperty('--p', p); frag.append(t);
+      if (label != null) { const l = document.createElement('span'); l.className = 'tick-l' + (lcls ? ' ' + lcls : ''); l.style.setProperty('--p', p); l.textContent = label; frag.append(l); }
+    };
+    if (kind === 'pct') {
+      [0, 25, 50, 75, 100].forEach(n => add('major', n / 100, n));
+      [12.5, 37.5, 62.5, 87.5].forEach(n => add('minor', n / 100));
+    } else {
+      const majors = [[10, '+10'], [5, '+5'], [-5, MINUS + '5'], [-10, MINUS + '10'], [-20, MINUS + '20'], [-30, MINUS + '30'], [-40, MINUS + '40'], [-50, MINUS + '50'], [-60, MINUS + '60']];
+      majors.forEach(([d, l]) => add('major', fromDb(d), l, d === -50 ? 'opt' : ''));
+      add('major', 0, MINUS + '∞');
+      add('unity', fromDb(0), '0', 'unity');
+      [7.5, 2.5, -2.5, -7.5, -15, -25, -35, -45, -55].forEach(d => add('minor', fromDb(d)));
+    }
+    if (cap < 1) {
+      add('cap', cap);
+      const pill = document.createElement('span'); pill.className = 'cap-pill';
+      pill.innerHTML = '<svg class="i"><use href="#i-lock"/></svg>MAX'; frag.append(pill);
+    }
+    rail.append(frag);
+  }
+
+  function makeSlider(el) {
+    const horiz = el.classList.contains('hs');
+    const kind = el.dataset.display || 'db';
+    const cap = el.dataset.cap ? +el.dataset.cap : 1;
+    const ro = el.dataset.readout ? document.getElementById(el.dataset.readout) : null;
+    let v = +el.dataset.value;
+
+    let rail;
+    if (horiz) {
+      el.innerHTML = '<div class="hs-rail"><div class="hs-track"><div class="hs-fill"></div></div>' + (kind === 'db' ? '<i class="hs-unity"></i>' : '') + '<div class="hs-thumb"></div></div>';
+      rail = $('.hs-rail', el);
+      const u = $('.hs-unity', el); if (u) u.style.setProperty('--u', fromDb(0));
+    } else {
+      el.innerHTML = '<div class="fader-rail"><div class="fader-slot"><div class="fader-capzone"></div><div class="fader-fill"></div></div><div class="fader-thumb"></div></div>';
+      rail = $('.fader-rail', el);
+      buildScale(rail, kind, cap);
+      if (cap >= 1) $('.fader-capzone', el).remove();
+      el.style.setProperty('--cap', cap);
+    }
+    el.setAttribute('aria-valuemin', '0');
+    el.setAttribute('aria-valuemax', '1');
+
+    const render = () => {
+      el.style.setProperty('--v', v);
+      const txt = fmt(v, kind);
+      el.setAttribute('aria-valuenow', v.toFixed(4));
+      el.setAttribute('aria-valuetext', txt + (kind === 'pct' ? '%' : ' dB'));
+      if (ro) {
+        const n = $('.ro-num', ro);
+        if (n) n.textContent = txt; else ro.textContent = txt + (kind === 'pct' ? '%' : ' ' + unit(kind));
+      }
+    };
+    const quant = x => Math.round(x * 1023) / 1023;
+    const set = (nv, limit) => { v = clamp(nv, 0, limit); render(); };
+
+    // Relative drag: the value moves by the finger's travel, never to where it lands.
+    let drag = null;
+    el.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      el.focus({ preventScroll: true });
+      el.setPointerCapture(e.pointerId);
+      const r = rail.getBoundingClientRect();
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, v0: v, len: horiz ? r.width : r.height, limit: Math.max(cap, v) };
+      el.classList.add('is-dragging'); ro && ro.classList.add('is-live');
+    });
+    el.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = horiz ? (e.clientX - drag.x) : (drag.y - e.clientY);
+      set(quant(drag.v0 + d / drag.len), drag.limit);
+    });
+    const end = e => {
+      if (!drag || (e && e.pointerId !== drag.id)) return;
+      drag = null; el.classList.remove('is-dragging'); ro && ro.classList.remove('is-live');
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
+
+    el.addEventListener('keydown', e => {
+      const limit = Math.max(cap, v);
+      const step = kind === 'pct' ? .01 : (v >= .5 ? .0125 : .02);   // ≈0.5 dB near unity
+      const page = kind === 'pct' ? .1 : .0625;
+      const map = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step, PageUp: page, PageDown: -page };
+      if (e.key in map) set(v + map[e.key], limit);
+      else if (e.key === 'Home') set(0, limit);
+      else if (e.key === 'End') set(limit, limit);
+      else return;
+      e.preventDefault();
+    });
+    render();
+  }
+  $$('.fader, .hs').forEach(makeSlider);
+
+  /* ---------------- Mute ---------------- */
+  function setMute(btn, on) {
+    btn.setAttribute('aria-pressed', String(on));
+    $('use', btn).setAttribute('href', on ? '#i-volume-x' : '#i-volume');
+    $('.mute-txt', btn).textContent = on ? 'MUTED' : 'Mute';
+    const ch = btn.closest('[data-channel]');
+    if (ch) {
+      ch.classList.toggle('is-muted', on);
+      const flag = $('.flag', ch);
+      if (flag && ch.classList.contains('strip')) {
+        if (on) { flag.dataset.prev = flag.dataset.prev || flag.outerHTML; flag.className = 'flag danger'; flag.innerHTML = '<svg class="i"><use href="#i-volume-x"/></svg>MUTED'; }
+        else if (flag.dataset.prev) { flag.outerHTML = flag.dataset.prev; }
+        else { flag.className = 'flag'; flag.textContent = 'Max 0 dB'; }
+      }
+    }
+  }
+
+  /* ---------------- Tap guard (600 ms per element) ---------------- */
+  const lastTap = new WeakMap();
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.kiosk button');
+    if (!b) return;
+    const now = performance.now();
+    if (now - (lastTap.get(b) ?? -1e9) < 600 && !b.classList.contains('key')) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    lastTap.set(b, now);
+  }, true);
+
+  document.addEventListener('click', e => {
+    const m = e.target.closest('[data-mute]');
+    if (m) setMute(m, m.getAttribute('aria-pressed') !== 'true');
+  });
+
+  /* ---------------- Scene tiles ---------------- */
+  const IND = '<span class="ind"><svg class="i"><use href="#i-check"/></svg></span>';
+  const SPIN = '<svg class="spin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>';
+  const RING = '<svg class="hold-ring" viewBox="0 0 28 28"><circle class="trk" cx="14" cy="14" r="11"/><circle class="prg" cx="14" cy="14" r="11"/></svg>';
+  function renderTile(t) {
+    const st = $('.tile-state', t);
+    if (t.classList.contains('is-pending')) st.innerHTML = SPIN + 'Sending…';
+    else if (t.classList.contains('is-active')) st.innerHTML = IND + 'Active';
+    else if (t.hasAttribute('data-hold')) st.innerHTML = RING + '<span data-hold-word>Hold</span>';
+    else st.innerHTML = IND.replace('class="ind"', 'class="ind" aria-hidden="true"');
+    t.setAttribute('aria-pressed', String(t.classList.contains('is-active')));
+    const hint = $('[data-hold-hint]', t);
+    if (hint) hint.hidden = t.classList.contains('is-active');
+  }
+  function nudge(t) { t.classList.remove('nudge'); void t.offsetWidth; t.classList.add('nudge'); }
+  function select(group, t) {
+    if (t.classList.contains('is-active')) return nudge(t);
+    if ($('.is-pending', group)) return;
+    t.classList.add('is-pending'); renderTile(t);
+    setTimeout(() => {
+      $$('.tile', group).forEach(x => { x.classList.remove('is-active', 'is-pending'); renderTile(x); });
+      t.classList.add('is-active'); renderTile(t);
+      const meta = $('[data-scene-meta]', group.closest('.k-card')); if (meta) meta.textContent = t.dataset.scene;
+    }, 650);
+  }
+  $$('[data-scenes]').forEach(group => {
+    $$('.tile', group).forEach(renderTile);
+    group.addEventListener('click', e => {
+      const t = e.target.closest('.tile');
+      if (t && !t.hasAttribute('data-hold')) select(group, t);
+    });
+    $$('.tile[data-hold]', group).forEach(t => {
+      let timer = null;
+      const hint = $('[data-hold-hint]', t);
+      const start = () => {
+        if (t.classList.contains('is-active')) return nudge(t);
+        if (timer || $('.is-pending', group)) return;
+        t.classList.add('holding'); if (hint) hint.textContent = 'Keep holding…';
+        timer = setTimeout(() => { timer = null; t.classList.remove('holding'); if (hint) hint.textContent = 'Hold to turn all lights off'; select(group, t); }, 800);
+      };
+      const cancel = () => {
+        if (!timer) return; clearTimeout(timer); timer = null;
+        t.classList.remove('holding'); if (hint) hint.textContent = 'Hold to turn all lights off';
+      };
+      t.addEventListener('pointerdown', e => { if (e.button === 0) { try { t.setPointerCapture(e.pointerId); } catch (_) {} start(); } });
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => t.addEventListener(ev, cancel));
+      t.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); start(); } });
+      t.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') cancel(); });
+    });
+  });
+  $$('.tile, .k-btn, .mute, .key').forEach(b => {
+    b.addEventListener('pointerdown', () => b.classList.add('is-pressed'));
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => b.classList.remove('is-pressed')));
+  });
+
+  /* admin segmented scene control */
+  $$('[data-sseg]').forEach(g => g.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.getAttribute('aria-pressed') === 'true' || $('.is-pending', g)) return;
+    b.classList.add('is-pending');
+    setTimeout(() => {
+      $$('button', g).forEach(x => { x.setAttribute('aria-pressed', 'false'); x.classList.remove('is-pending'); const ic = $('svg', x); if (ic) ic.remove(); });
+      b.setAttribute('aria-pressed', 'true'); b.insertAdjacentHTML('afterbegin', '<svg class="i"><use href="#i-check"/></svg>');
+    }, 500);
+  }));
+
+  /* ---------------- Kiosk hardening (as on the real panel) ---------------- */
+  $$('.kiosk').forEach(k => {
+    k.addEventListener('contextmenu', e => e.preventDefault());
+    k.addEventListener('dragstart', e => e.preventDefault());
+  });
+
+  /* ---------------- PIN sheet ---------------- */
+  const pin = $('#pin'), dots = $$('#pinDots i'), dotRow = $('#pinDots'), msg = $('#pinMsg');
+  let digits = '', pinIdle = null, busy = false;
+  const renderDots = () => dots.forEach((d, i) => d.classList.toggle('on', i < digits.length));
+  const armIdle = () => { clearTimeout(pinIdle); pinIdle = setTimeout(() => { if (screen === 'pin') show('panel'); }, 30000); };
+  function openPin(prefill = 0, instant = false) {
+    pin.classList.toggle('instant', instant);
+    digits = '1234567'.slice(0, prefill); busy = false;
+    dotRow.className = 'pin-dots'; msg.className = 'pin-msg'; msg.textContent = '';
+    renderDots(); pin.hidden = false; armIdle();
+    setTimeout(() => $('.pin-card', pin).focus({ preventScroll: true }), 0);
+  }
+  function closePin() { pin.hidden = true; clearTimeout(pinIdle); }
+  function submitPin() {
+    busy = true;
+    if (digits === '000000') {          // demo: 000000 shows the failure state; anything else unlocks
+      dotRow.classList.add('err'); msg.className = 'pin-msg err';
+      msg.innerHTML = '<svg class="i"><use href="#i-alert"/></svg>Incorrect PIN. 3 tries left.';
+      setTimeout(() => { digits = ''; renderDots(); dotRow.className = 'pin-dots'; busy = false; }, 700);
+    } else {
+      dotRow.classList.add('ok'); msg.className = 'pin-msg'; msg.textContent = 'Unlocked';
+      setTimeout(() => show('advanced'), 320);
+    }
+  }
+  pin.addEventListener('click', e => {
+    const k = e.target.closest('[data-k]'); if (!k || busy) return;
+    armIdle();
+    const key = k.dataset.k;
+    if (key === 'del') { digits = digits.slice(0, -1); msg.textContent = ''; msg.className = 'pin-msg'; }
+    else if (key === 'ok') { if (digits.length >= 4) submitPin(); }
+    else if (digits.length < 6) { digits += key; if (msg.classList.contains('err')) { msg.textContent = ''; msg.className = 'pin-msg'; } }
+    renderDots();
+    if (digits.length === 6 && key !== 'ok' && key !== 'del') setTimeout(submitPin, 140);
+  });
+  pin.addEventListener('keydown', e => {
+    if (e.key === 'Escape') show('panel');
+    else if (/^[0-9]$/.test(e.key)) $(`[data-k="${e.key}"]`, pin).click();
+    else if (e.key === 'Backspace') $('[data-k="del"]', pin).click();
+  });
+  $$('[data-open-pin]').forEach(b => b.addEventListener('click', () => show('pin', { prefill: 0 })));
+  $$('[data-close-pin]').forEach(b => b.addEventListener('click', () => show('panel')));
+  $$('[data-exit]').forEach(b => b.addEventListener('click', () => show('panel')));
+
+  /* ---------------- Advanced: tabs + countdown ---------------- */
+  let remain = 102;
+  const renderCountdown = () => $$('[data-countdown]').forEach(el => { el.textContent = `${Math.floor(remain / 60)}:${String(remain % 60).padStart(2, '0')}`; });
+  $('.screen[data-screen="advanced"]').addEventListener('pointerdown', () => { if (live) { remain = 120; renderCountdown(); } });
+  const tabs = $$('[role="tab"]');
+  function selectTab(tab) {
+    tabs.forEach(t => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    });
+    const key = tab.id.replace('tab-', '');
+    $$('[data-ctx]').forEach(c => { c.hidden = c.dataset.ctx !== key; });
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => selectTab(t));
+    t.addEventListener('keydown', e => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!d) return; const n = tabs[(i + d + tabs.length) % tabs.length]; n.focus(); selectTab(n); e.preventDefault();
+    });
+  });
+
+  /* ---------------- Admin: uptime bars ---------------- */
+  $$('[data-up]').forEach(bar => {
+    bar.setAttribute('role', 'img');
+    const s = bar.dataset.up; const w = (s.match(/w/g) || []).length, x = (s.match(/x/g) || []).length;
+    bar.setAttribute('aria-label', `Last 24 hours: ${x ? x * 30 + ' min offline, ' : ''}${w ? w * 30 + ' min degraded, ' : ''}otherwise online`);
+    bar.innerHTML = [...s].map(c => `<i class="${c === 'w' ? 'w' : c === 'x' ? 'o' : ''}"></i>`).join('');
+  });
+  $$('.ad-nav a').forEach(a => a.addEventListener('click', e => {
+    e.preventDefault(); $$('.ad-nav a').forEach(x => x.removeAttribute('aria-current')); a.setAttribute('aria-current', 'page');
+  }));
+
+  /* ---------------- Theme (data-theme on <html>) ---------------- */
+  const SCHEME = { light: 'light', dark: 'dark', system: 'light dark' };
+  let theme = 'dark';
+  function setTheme(mode, { silent } = {}) {
+    if (!(mode in SCHEME)) return;
+    theme = mode; root.dataset.theme = mode;
+    $('meta[name="color-scheme"]').setAttribute('content', SCHEME[mode]);
+    $$('[data-theme-option]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeOption === mode)));
+    if (!silent) syncHash();
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-theme-option]'); if (b) setTheme(b.dataset.themeOption); });
+
+  /* ---------------- Brand accent (white-label demo) ---------------- */
+  const lum = hex => { const n = parseInt(hex.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255].map(c => { c /= 255; return c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }).reduce((a, c, i) => a + c * [.2126, .7152, .0722][i], 0); };
+  const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  function setAccent(hex) {
+    root.style.setProperty('--brand-accent', hex);
+    root.style.setProperty('--accent-contrast', contrast('#ffffff', hex) >= 4.5 ? '#ffffff' : '#0b0d12');
+    $$('[data-accent]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.accent === hex)));
+  }
+  $$('[data-accent]').forEach(b => b.addEventListener('click', () => setAccent(b.dataset.accent)));
+
+  /* ---------------- Screens + hash routing ---------------- */
+  let screen = 'panel';
+  const SCREENS = ['panel', 'advanced', 'pin', 'admin'];
+  function show(name, { prefill = 0, silent } = {}) {
+    if (!SCREENS.includes(name)) return;
+    const prev = screen; screen = name;
+    $$('.screen').forEach(s => { s.hidden = s.dataset.screen !== (name === 'pin' ? 'panel' : name); });
+    if (name === 'pin') openPin(prefill, !!silent); else closePin();
+    if (name === 'advanced' && prev !== 'advanced') { remain = 102; renderCountdown(); }
+    $$('[data-go]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.go === name)));
+    if (!silent) syncHash();
+  }
+  $$('[data-go]').forEach(b => b.addEventListener('click', () => show(b.dataset.go, { prefill: 0 })));
+  function syncHash() { history.replaceState(null, '', `#${screen}-${theme}`); }
+  function fromHash() {
+    const m = /^#(panel|advanced|pin|admin)(?:-(light|dark|system))?$/.exec(location.hash);
+    if (!m) return false;
+    setTheme(m[2] || (m[1] === 'admin' ? 'system' : 'dark'), { silent: true });
+    show(m[1], { prefill: 3, silent: true });     // PIN screenshot state shows 3 of 6 digits
+    return true;
+  }
+  addEventListener('hashchange', fromHash);
+
+  /* ---------------- Viewport frame ---------------- */
+  const stage = $('#stage');
+  function setFrame(f) { stage.dataset.frame = f; $$('[data-frame]').forEach(b => { if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', String(b.dataset.frame === f)); }); }
+  $$('button[data-frame]').forEach(b => b.addEventListener('click', () => setFrame(b.dataset.frame)));
+
+  /* ---------------- Switcher visibility ---------------- */
+  const mk = $('#mk'), hot = $('#mkHot');
+  function setCollapsed(c) {
+    mk.dataset.collapsed = String(c);
+    root.style.setProperty('--bar-h', c ? '0px' : '34px');
+  }
+  $('#mkHide').addEventListener('click', () => setCollapsed(true));
+  hot.addEventListener('pointerenter', () => mk.classList.add('peek'));
+  mk.addEventListener('pointerleave', () => mk.classList.remove('peek'));
+  addEventListener('keydown', e => {
+    if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.closest('input, textarea')) setCollapsed(mk.dataset.collapsed !== 'true');
+  });
+
+  /* ---------------- boot ---------------- */
+  setAccent('#2f6fed');
+  setFrame('fit');
+  if (fromHash()) setCollapsed(true);              // deep link = screenshot state: design fills the viewport
+  else { setTheme('dark', { silent: true }); show('panel', { silent: true }); setCollapsed(false); }
+  renderCountdown();
+})();
+</script>
+</body>
+</html>
