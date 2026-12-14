@@ -186,6 +186,7 @@ export function controlNote(state, broken = false, kind = '') {
   if (!state.available) return ['Device offline', 'warn'];
   if (kind === 'level' && (state.value === null || state.value === undefined)) return [UNKNOWN_LEVEL_NOTE, 'muted'];
   if (state.status === 'error') return [state.error || 'Not confirmed by the device', 'warn'];
+  if (state.error) return [state.error, 'warn']; // sent, but not completely
   if (state.status === 'assumed') return ['Assumed · no read-back', 'muted'];
   return ['', ''];
 }
@@ -461,6 +462,8 @@ class AdminLive {
     if (msg.ok) {
       // A no-op (the scene was already active) publishes no state: undo any optimistic mark here.
       if (entry && msg.noop) this.restore(entry.control);
+      // Sent, but not completely (a look that could not be stopped, a device that missed it).
+      else if (msg.error) this.toast(msg.error, 'warning');
       return;
     }
     if (msg.code !== 'rate') this.toast(msg.error || 'The command was not carried out.', 'error');
@@ -521,8 +524,9 @@ class AdminLive {
     }
     const resend = item.querySelector('.lc-resend');
     if (resend) {
-      // nothing to re-send yet; and a confirmed scene is never re-pulsed (a toggle would turn it off)
-      const confirmedScene = kind === 'scene_group' && state.status === 'confirmed';
+      // nothing to re-send yet; and a confirmed scene is never re-pulsed (a toggle would turn it off),
+      // unless its drivers re-apply a look harmlessly (data-reapply)
+      const confirmedScene = kind === 'scene_group' && state.status === 'confirmed' && item.dataset.reapply !== 'true';
       resend.disabled = !usable || state.value === null || confirmedScene;
     }
     const note = item.querySelector('.lc-note');

@@ -182,7 +182,13 @@ def test_public_cap_is_clamped_and_select_repeats_are_noops(make_settings: Calla
             assert ack["ok"] and ack["applied"] == pytest.approx(0.75)  # clamped to the main placement cap
             ws.send_json({"type": "cmd", "id": 2, "control": "room.lights", "op": "select", "value": "full"})
             assert recv_until(ws, lambda m: m["type"] == "ack")[-1]["ok"] is True
+            # the demo's simulated lighting re-applies a look harmlessly: a repeat is sent again ...
             ws.send_json({"type": "cmd", "id": 3, "control": "room.lights", "op": "select", "value": "full"})
+            again = recv_until(ws, lambda m: m["type"] == "ack")[-1]
+            assert again["ok"] is True and again["noop"] is False
+            # ... while a toggle path (QLC+ OSC) never sends a repeat
+            svc_of(client).devices.get("lights").idempotent_recall = False  # type: ignore[union-attr]
+            ws.send_json({"type": "cmd", "id": 5, "control": "room.lights", "op": "select", "value": "full"})
             assert recv_until(ws, lambda m: m["type"] == "ack")[-1]["noop"] is True
             ws.send_json({"type": "cmd", "id": 4, "control": "room.mute", "op": "toggle"})
             refused = recv_until(ws, lambda m: m["type"] == "ack")[-1]

@@ -3,8 +3,10 @@
 - Port = 7700 + (universe − 1). Paths are any ``/[a-z0-9/_-]+`` (:data:`PATH_RE`); the show-controller
   ``/show/look/<slug>`` prefix lives in seed data, not here.
 - Recall: pulse ``1.0``, wait ``pulse_hold_s`` (0.05), send ``0.0`` (floats). Bound to Toggle buttons in
-  a Solo Frame, so QLC+ provides exclusivity and ``group`` is ignored. Pulses on one path never
-  overlap, and the release is sent even if the caller is cancelled mid-pulse.
+  a Solo Frame, so QLC+ provides exclusivity and ``group`` is ignored (``recall_group_note`` says so
+  in validation). A second pulse turns the look off, so ``idempotent_recall`` stays False: the server
+  never re-sends a look that is already active. Pulses on one path never overlap, and the release is
+  sent even if the caller is cancelled mid-pulse.
 - Level: float 0..1 (clamped) to the path (VC slider or Grand Master input binding), coalesced per
   address at ``level_hz``.
 - Optional feedback listener on ``feedback_port`` that accepts datagrams **only from the QLC+ host's
@@ -119,6 +121,10 @@ class _Datagrams(asyncio.DatagramProtocol):
 class QlcOscDriver(BaseDriver):
     kind: ClassVar[str] = "qlcplus.osc"
     config_model: ClassVar[type[BaseModel]] = QlcOscConfig
+    recall_group_note: ClassVar[str] = (
+        "QLC+ OSC ignores the look group: every look of this control, hidden ones included, must be a "
+        "Toggle button in one QLC+ Solo Frame, or two looks can run at once"
+    )
     base_capabilities: ClassVar[Capability] = Capability.RECALL | Capability.LEVEL
     icon: ClassVar[str] = "lightbulb"
     address_hints: ClassVar[Mapping[AddressKind, str]] = {

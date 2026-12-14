@@ -312,3 +312,48 @@ def test_main_page_renders_only_the_placement_looks(make_settings: Callable[...,
             not in page.split('data-scene-group="room.lights"')[1].split("</section>")[0]
         )
         assert model_of(page)["state"]["room.lights"]["value"] == "half"
+
+
+# --------------------------------------------------------------------------- clean looks (issue #13 part 2)
+async def _settled(fn: Callable[[], Any]) -> Any:
+    import asyncio
+
+    await asyncio.sleep(0.05)
+    return fn()
+
+
+def test_several_looks_running_show_a_message_on_the_scene_group(
+    make_settings: Callable[..., Settings],
+) -> None:
+    with kiosk_client(make_settings) as client:
+        pair(client)
+        page = _get(client).text
+        note = re.search(r"<p[^>]*\bdata-look-note\b[^>]*>", page)
+        assert note and " hidden" in note.group(0)  # nothing to say
+        svc = svc_of(client)
+        lights = svc.devices.get("lights")
+        lights.inject_external("/look/full", True)  # type: ignore[union-attr]
+        lights.inject_external("/look/half", True)  # type: ignore[union-attr]  # a second look at the desk
+        state = client.portal.call(_settled, lambda: svc.controls.snapshot(["room.lights"])["room.lights"])  # type: ignore[union-attr]
+        assert state.status is Status.ERROR and state.error == "Several looks running: Half Room, Full"
+        page = _get(client).text
+        note = re.search(r"<p[^>]*\bdata-look-note\b[^>]*>.*?</p>", page, re.S)
+        assert note and " hidden" not in note.group(0).split(">")[0]
+        assert "Several looks running: Half Room, Full" in note.group(0)
+        assert model_of(page)["state"]["room.lights"]["error"] == "Several looks running: Half Room, Full"
+
+
+def test_repeat_taps_re_apply_where_every_look_driver_allows_it(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """The demo's simulated lighting re-applies looks harmlessly: the group says so for the no-JS
+    render (``data-reapply``) and in the model; a toggle-like driver says nothing."""
+    with kiosk_client(make_settings) as client:
+        pair(client)
+        page = _get(client).text
+        assert re.search(r'<section[^>]*data-scene-group="room.lights"[^>]*data-reapply="true"', page)
+        assert model_of(page)["controls"]["room.lights"]["reapply"] is True
+        svc_of(client).devices.get("lights").idempotent_recall = False  # type: ignore[union-attr]
+        page = _get(client).text
+        assert "data-reapply" not in page
+        assert model_of(page)["controls"]["room.lights"]["reapply"] is False

@@ -759,6 +759,8 @@ def _ack(control: Control, result: CommandResult) -> Any:
     elif result.ok:
         icon, cls = "check-circle", "ack ack-ok"
         text = f"Sent · applied {_value_text(control, result.applied)}"
+        if result.error:  # sent, but not completely
+            icon, cls, text = "alert-triangle", "ack ack-error", f"{text} · {result.error}"
     else:
         icon, cls, text = "x-circle", "ack ack-error", f"Not sent: {result.error or 'refused'}"
     return Div(

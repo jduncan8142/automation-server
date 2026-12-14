@@ -6,13 +6,19 @@ Command path (§7.3)::
     command(actor, control, op, value):
       1. authorize + cap (§6.5)              -> CommandResult(ok=False, code="forbidden") / clamp
       2. broken or not available             -> ok=False, error="Lights offline"   (never queue)
-      3. scene_group select of the option that is already PENDING/CONFIRMED/ASSUMED -> ok, noop
-         (protects QLC+ Toggle buttons; force_select skips this)
-      4. send to every command/both binding (gather); DeviceUnavailable -> ok=False, state unchanged
+      3. scene_group select of the option that is already PENDING/CONFIRMED/ASSUMED (or ERROR while
+         its feedback reports it running) -> ok, noop (protects QLC+ Toggle buttons; force_select
+         skips this) — unless every command driver of that option has ``idempotent_recall``: then
+         it is sent again (re-apply: start the look, stop every other one)
+      4. send to every command/both binding (gather); DeviceUnavailable -> ok=False, state unchanged;
+         a recall that started the look but could not stop every other one (``RecallIncomplete``)
+         counts as sent, with a warning
       5. state <- value, PENDING if a bound device can confirm (READ|SUBSCRIBE, not OFFLINE, and the
          driver's optional ``can_confirm(address)`` hint does not say no) else ASSUMED
       6. arm the 2 s confirm timer
-      7. ok, applied=value; audit (coalesced)
+      7. ok, applied=value; audit (coalesced). A warning (a look that could not be stopped, a
+         binding that failed while others were delivered) is ``error`` on an ``ok`` result and on the
+         state, and is written to the audit row.
 
 Caps: a panel actor (not elevated) may operate its ``main`` placements, capped at
 ``min(placement.max_level, hard_max)``; elevated, also ``advanced`` placements (the advanced placement
@@ -56,7 +62,24 @@ command succeeds when **at least one** binding was delivered: the state then ref
 (PENDING/ASSUMED as usual) and each failed binding is logged; a command fails (``unavailable`` when every
 failure was ``DeviceUnavailable``, else ``device_error``) with the state unchanged only when no binding
 was delivered. This reads §7.3 step 4 per binding: leaving the state unchanged after a partial delivery
-would misreport the devices that did change.
+would misreport the devices that did change. A partial delivery is not silent: the result is ``ok`` with
+``error`` "Not sent to <devices>", the state carries the same text and the audit row a ``warning``. A
+recall that raises :class:`~automation_server.drivers.base.RecallIncomplete` with ``started`` counts as
+delivered ("sent but incomplete"): the state moves to the new look and the warning reads "Look applied,
+but these could not be stopped: <labels>"; those looks stay *suspects* of the scene group
+(``core.reconcile``), so it is not shown CONFIRMED until they report inactive or a later recall stops
+them.
+
+**Scene-group state.** Confirmation follows ``core.reconcile``: a select is CONFIRMED only when its look
+reports active and no other look does. While other looks still report running the select stays PENDING;
+at the end of the confirm window (:meth:`ControlService._expire`) it becomes ERROR "Previous look still
+running: <labels>" (and heals to CONFIRMED when they stop), CONFIRMED when the tracker already knows the
+look runs alone (a re-apply that changed nothing pushes nothing), or ERROR "Not confirmed by <device>".
+**Re-apply.** When every command driver of the selected option sets ``idempotent_recall`` (``qlcplus.ws``,
+``sim``), a ``select`` of the look already shown is sent again instead of being a no-op, and
+``force_select``/Re-send are not refused while it is confirmed: starting a running look is harmless and
+the stops clear a drifted or mixed stage. :meth:`ControlService.reapply_controls` lists the scene groups
+where that holds for every option (panels let a repeat tap send then). Other drivers keep every guard.
 
 **Configuration changes** (:meth:`ControlService.apply_site`, :meth:`~ControlService.reload`,
 :meth:`~ControlService.restart_device`, :meth:`~ControlService.set_panel_theme`) are serialized by one
@@ -132,11 +155,13 @@ from automation_server.core.model import (
 )
 from automation_server.core.reconcile import (
     DUE_TOLERANCE_S,
+    UNSTOPPED_LOOKS,
     ConfirmTimers,
     ReverseIndex,
     SceneTracker,
     apply_point_event,
     finite_float,
+    scene_status,
 )
 from automation_server.core.state import ControlState, StateStore, StateValue, Status
 from automation_server.core.validate import ValidationReport, validate_site
@@ -150,6 +175,7 @@ from automation_server.drivers.base import (
     Health,
     HealthEvent,
     PointEvent,
+    RecallIncomplete,
 )
 
 if TYPE_CHECKING:
@@ -244,7 +270,9 @@ class CommandResult:
     applied: StateValue = None
     noop: bool = False
     error: str | None = None
-    """Human-readable, safe to show on a panel (e.g. "Lights offline")."""
+    """Human-readable, safe to show on a panel (e.g. "Lights offline"). On an ``ok`` result that is
+    not a ``noop`` it is a warning: the command was sent, but not completely (a look that could not
+    be stopped, a binding that failed while another was delivered)."""
     code: CommandCode | None = None
     """Machine-readable failure (:data:`~automation_server.core.model.CommandCode`; ``rate`` is only
     produced by the socket layer)."""
@@ -808,13 +836,20 @@ class ControlService:
                 applied = self._cap_level(access, control, target, state)
             else:
                 applied = target
-            if checked.op is CommandOp.SELECT and state.value == applied and state.status in NOOP_SELECT:
+            if checked.op is CommandOp.SELECT and self._repeat_select(control, state, applied):
                 return CommandResult(ok=True, applied=applied, noop=True, state=state)
-            if checked.op is CommandOp.FORCE_SELECT and self._confirmed_scene(control, state, applied):
+            if checked.op is CommandOp.FORCE_SELECT and self._refuse_resend(control, state, applied):
                 return _already_confirmed(applied, state)
             result = await self._execute(control, applied, origin=actor.origin)
             if result.ok:
-                self._audit(actor, control, result.applied, previous=state.value, op=checked.op.value)
+                self._audit(
+                    actor,
+                    control,
+                    result.applied,
+                    previous=state.value,
+                    op=checked.op.value,
+                    warning=result.error,
+                )
             return result
         finally:
             self._release(control_id, lock)
@@ -835,28 +870,65 @@ class ControlService:
             value = self._resend_value(control, state)
             if value is None:
                 return _fail("invalid", "Nothing to re-send", state)
-            if self._confirmed_scene(control, state, value):
+            if self._refuse_resend(control, state, value):
                 return _already_confirmed(value, state)
             if isinstance(value, float):
                 value = self._cap_level(access, control, value, state)
             result = await self._execute(control, value, origin=actor.origin)
             if result.ok:
-                self._audit(actor, control, result.applied, previous=state.value, op="resend")
+                self._audit(
+                    actor, control, result.applied, previous=state.value, op="resend", warning=result.error
+                )
             return result
         finally:
             self._release(control_id, lock)
 
     def _confirmed_scene(self, control: Control, state: ControlState, value: StateValue) -> bool:
-        """True when re-sending ``value`` to a scene group would only repeat what the device already
-        reports: it is the shown option, CONFIRMED by feedback that can still report. Scene options are
-        often pulses to toggle buttons (QLC+ Solo Frames), so a second pulse turns the look **off**;
-        Re-send exists to recover a wrong *assumed* state (architecture §7.3), never a confirmed one."""
-        return (
-            control.kind is ControlKind.SCENE_GROUP
-            and isinstance(value, str)
-            and state.value == value
-            and state.status is Status.CONFIRMED
-            and self._feedback_up(control, value)
+        """True when ``value`` is the shown option of a scene group and its feedback (which can still
+        report) says it runs: CONFIRMED, or ERROR because another look runs next to it. Scene options
+        are often pulses to toggle buttons (QLC+ Solo Frames), so a second pulse turns the look
+        **off**; Re-send exists to recover a wrong *assumed* state (architecture §7.3), never one the
+        device reports."""
+        if control.kind is not ControlKind.SCENE_GROUP or not isinstance(value, str) or state.value != value:
+            return False
+        running = state.status is Status.CONFIRMED or (
+            state.status is Status.ERROR and self._scenes.is_active(control.id, value)
+        )
+        return running and self._feedback_up(control, value)
+
+    def _repeat_select(self, control: Control, state: ControlState, value: StateValue) -> bool:
+        """A ``select`` that would only repeat the shown option (a no-op), unless it can re-apply."""
+        if state.value != value:
+            return False
+        if state.status not in NOOP_SELECT and not self._confirmed_scene(control, state, value):
+            return False
+        return not self.reapplies(control, value)
+
+    def _refuse_resend(self, control: Control, state: ControlState, value: StateValue) -> bool:
+        """A ``force_select``/Re-send of a look the device reports running is refused, unless every
+        command driver of that look can re-apply it harmlessly."""
+        return self._confirmed_scene(control, state, value) and not self.reapplies(control, value)
+
+    def reapplies(self, control: Control, value: StateValue) -> bool:
+        """True when sending scene option ``value`` again is harmless: every command binding of it that
+        has a driver uses one with ``idempotent_recall`` (and there is at least one)."""
+        if control.kind is not ControlKind.SCENE_GROUP or not isinstance(value, str):
+            return False
+        option = control.option(value)
+        if option is None:
+            return False
+        drivers = [d for b in option.bindings if b.sends and (d := self.devices.get(b.device)) is not None]
+        return bool(drivers) and all(getattr(d, "idempotent_recall", False) is True for d in drivers)
+
+    def reapply_controls(self) -> frozenset[str]:
+        """Scene groups whose every option :meth:`reapplies`: a panel may send a repeat tap on the
+        active tile (it re-applies the look) instead of only nudging it."""
+        return frozenset(
+            control.id
+            for control in self._site.controls
+            if control.kind is ControlKind.SCENE_GROUP
+            and control.options
+            and all(self.reapplies(control, o.key) for o in control.options)
         )
 
     def _resend_value(self, control: Control, state: ControlState) -> StateValue:
@@ -1017,7 +1089,16 @@ class ControlService:
         acquire.cancel()
         return False
 
-    def _audit(self, actor: Actor, control: Control, value: StateValue, *, previous: Any, op: str) -> None:
+    def _audit(
+        self,
+        actor: Actor,
+        control: Control,
+        value: StateValue,
+        *,
+        previous: Any,
+        op: str,
+        warning: str | None = None,
+    ) -> None:
         try:
             self.audit.record_command(
                 actor_type=actor.audit_type,
@@ -1030,6 +1111,7 @@ class ControlService:
                 conn=actor.conn_id,
                 holder=actor.holder,
                 panel=actor.panel_slug if actor.kind is ActorKind.USER else None,  # a user at a panel
+                warning=warning,
             )
         except Exception:  # auditing must never fail a command
             log.exception("audit of %s failed", control.id)
@@ -1045,10 +1127,19 @@ class ControlService:
         self._inflight.add(control.id)
         try:
             outcomes = await self._send(plan)
-            failures = [
-                (device, exc) for (device, _), exc in zip(plan, outcomes, strict=True) if exc is not None
-            ]
-            if len(failures) == len(plan):
+            delivered: list[str] = []
+            unstopped: list[tuple[str, str]] = []
+            failures: list[tuple[str, BaseException]] = []
+            for (device_id, _), exc in zip(plan, outcomes, strict=True):
+                if exc is None:
+                    delivered.append(device_id)
+                elif isinstance(exc, RecallIncomplete) and exc.started:  # sent, but not every stop
+                    delivered.append(device_id)
+                    unstopped.extend((device_id, address) for address in exc.unstopped)
+                    log.warning("%s: recall on %s incomplete: %s", control.id, device_id, exc)
+                else:
+                    failures.append((device_id, exc))
+            if not delivered:
                 for device_id, exc in failures:
                     log.warning("%s: send to %s failed: %s", control.id, device_id, exc)
                 if all(isinstance(exc, DeviceUnavailable) for _, exc in failures):
@@ -1056,14 +1147,18 @@ class ControlService:
                 return _fail("device_error", f"{control.label}: device error", self.store.get(control.id))
             for device_id, exc in failures:
                 log.warning("%s: send to %s failed (others succeeded): %s", control.id, device_id, exc)
+            warning = self._send_warning(control, unstopped, [d for d, _ in failures])
             current = self._controls.get(control.id)
             if current is None or _shape(current) != _shape(control):
                 # a reload removed or redefined the control while it was being sent: its state now
                 # belongs to the new definition (reset and re-read by apply_site)
-                return CommandResult(ok=True, applied=value, state=self.store.get(control.id))
+                return CommandResult(ok=True, applied=value, error=warning, state=self.store.get(control.id))
+            if control.kind is ControlKind.SCENE_GROUP and isinstance(value, str):
+                suspects = self._suspects(control, value, unstopped, [d for d, _ in failures])
+                self._scenes.command(control.id, value, suspects)
             status = Status.PENDING if self._can_confirm(control, value) else Status.ASSUMED
             new = self.store.apply(
-                control.id, value=value, status=status, origin=origin, error=None, force=True
+                control.id, value=value, status=status, origin=origin, error=warning, force=True
             )
             self._publish(control.id)
             if status is Status.PENDING:
@@ -1073,10 +1168,52 @@ class ControlService:
                 self._timers.cancel(control.id)
             self._last_commanded[control.id] = value
             self._remember(control, value)
-            return CommandResult(ok=True, applied=value, state=new)
+            return CommandResult(ok=True, applied=value, error=warning, state=new)
         finally:
             self._inflight.discard(control.id)
             self._flush_deferred()
+
+    def _send_warning(
+        self, control: Control, unstopped: Sequence[tuple[str, str]], failed: Sequence[str]
+    ) -> str | None:
+        """The warning of a command that was delivered, but not completely (None when it was)."""
+        parts: list[str] = []
+        if unstopped:
+            labels: list[str] = []
+            for device_id, address in unstopped:
+                option = next(
+                    (
+                        o
+                        for o in control.options
+                        if any(b.device == device_id and b.address == address for b in o.bindings)
+                    ),
+                    None,
+                )
+                labels.append(option.label if option is not None else address)
+            parts.append(UNSTOPPED_LOOKS.format(", ".join(dict.fromkeys(labels))))
+        if failed:
+            names = [
+                d.name if (d := self._site.device(device_id)) is not None else device_id
+                for device_id in failed
+            ]
+            parts.append(f"Not sent to {', '.join(dict.fromkeys(names))}")
+        return ". ".join(parts)[:_MAX_ERROR_LEN] if parts else None
+
+    @staticmethod
+    def _suspects(
+        control: Control, value: str, unstopped: Sequence[tuple[str, str]], failed: Sequence[str]
+    ) -> set[str]:
+        """Options of a scene group a recall of ``value`` may have left running: the ones a driver
+        could not stop, and every other one commanded through a device the recall never reached."""
+        doubt = set(unstopped)
+        keys: set[str] = set()
+        for option in control.options:
+            if option.key == value:
+                continue
+            for binding in option.bindings:
+                if binding.sends and ((binding.device, binding.address) in doubt or binding.device in failed):
+                    keys.add(option.key)
+        return keys
 
     def _plan(self, control: Control, value: StateValue) -> SendPlan:
         """One send per command binding whose device has a driver (disabled/misconfigured: none)."""
@@ -1344,14 +1481,27 @@ class ControlService:
         await asyncio.gather(*(one(device_id, address) for device_id, address in points))
 
     def _expire(self, control_id: str) -> None:
-        """Confirm timer expiry: ERROR "Not confirmed by <device>", then read the feedback points."""
+        """Confirm timer expiry. A scene group whose look reports active settles from what is known:
+        CONFIRMED when it runs alone, else ERROR "Previous look still running: …" (it heals when they
+        stop). Anything else is ERROR "Not confirmed by <device>". Unless confirmed, the feedback
+        points are read back."""
         control = self._controls.get(control_id)
         state = self.store.get(control_id)
         if control is None or state is None or state.status is not Status.PENDING:
             return
-        error = f"Not confirmed by {self._confirm_device(control, state.value)}"
-        if self.store.apply(control_id, status=Status.ERROR, error=error) is not None:
+        value = state.value
+        if (
+            control.kind is ControlKind.SCENE_GROUP
+            and isinstance(value, str)
+            and self._scenes.is_active(control_id, value)
+        ):
+            status, error = scene_status(self._scenes, control, value)
+        else:
+            status, error = Status.ERROR, f"Not confirmed by {self._confirm_device(control, value)}"
+        if self.store.apply(control_id, status=status, error=error) is not None:
             self._publish(control_id)
+        if status is Status.CONFIRMED:
+            return
         points = self._index.feedback_points(control)
         if points:
             self._spawn(self._read_points(points), name=f"read:{control_id}")

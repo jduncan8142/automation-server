@@ -259,7 +259,9 @@ class AckMsg(_Msg):
     applied: StateValueField = None
     noop: bool = False
     error: str | None = None
-    """Human-readable, safe to show on a panel ("Lights offline")."""
+    """Human-readable, safe to show on a panel ("Lights offline"). With ``ok`` and not ``noop`` it is a
+    warning: the command was sent, but not completely ("Look applied, but these could not be stopped:
+    …"); older clients ignore it."""
     code: CommandCode | None = None
     """Machine-readable failure code (``rate`` when the token bucket refused the command)."""
 

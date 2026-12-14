@@ -11,7 +11,9 @@
  *   finger never sends twice);
  * - tapping the tile that is already active (or pending, or assumed) sends nothing: it gives a
  *   gentle nudge instead (the server would answer `noop` anyway, and a QLC+ toggle must never be hit
- *   twice);
+ *   twice) — unless the group may re-apply its looks (`reapply`, from the panel model or the group's
+ *   `data-reapply="true"`; every command driver re-applies harmlessly): then the repeat tap selects
+ *   again, which restarts the look and stops every other one;
  * - `confirm = "hold"` tiles (data-hold="800") must be held: a ring fills over 800 ms (driven by
  *   requestAnimationFrame through the `--hold` custom property, so it also works under reduced
  *   motion); letting go early shows "Hold a moment longer". Enter/Space work the same way.
@@ -20,6 +22,8 @@
  * A placement may show only some of the control's looks. When the live look is not one of the tiles
  * (it was chosen elsewhere, e.g. on the advanced page), no tile is active and the group's
  * `[data-other-look]` note ("Another look is active") is shown; tapping any tile selects as usual.
+ * The `[data-look-note]` line shows the state's message (lookNote: "Previous look still running: …",
+ * "Look applied, but these could not be stopped: …", "Not confirmed by …").
  *
  * Pure helpers (tileView) are exported for tests; the DOM side only uses classList, dataset,
  * attributes, textContent and style.setProperty (CSP: no inline styles).
@@ -67,6 +71,15 @@ export function otherLookActive(keys, state, { broken = false } = {}) {
   return LIVE_STATUSES.has(state?.status) && !keys.includes(value);
 }
 
+/**
+ * The scene group's message line for a state ('' when hidden; mirrors controls.look_note in Python):
+ * the error of an error state, or the warning of a command that was sent but not completely.
+ */
+export function lookNote(state, { broken = false } = {}) {
+  if (broken || state?.available === false || typeof state?.error !== 'string') return '';
+  return state.error;
+}
+
 /** True when tapping `key` must not send anything (it is already active, pending or assumed). */
 export function isRepeatTap(key, state) {
   return state?.value === key && LIVE_STATUSES.has(state?.status) && state?.available !== false;
@@ -103,18 +116,21 @@ function defaultTimers() {
 export class TileGroup {
   /**
    * root: the element holding the tiles (`.tiles` or the scene section);
-   * options: {onSelect(key) -> bool, timers, offlineText, broken}
+   * options: {onSelect(key) -> bool, timers, offlineText, broken, reapply}
    */
-  constructor(root, { onSelect, timers, offlineText = 'Offline', broken = false } = {}) {
+  constructor(root, { onSelect, timers, offlineText = 'Offline', broken = false, reapply } = {}) {
     this.root = root;
     this.onSelect = onSelect ?? (() => false);
     this.timers = timers ?? defaultTimers();
     this.offlineText = offlineText;
     this.broken = broken;
-    this.state = { value: null, status: 'unknown', available: true };
+    this.reapply = reapply === undefined ? root.dataset?.reapply === 'true' : Boolean(reapply);
+    this.state = { value: null, status: 'unknown', available: true, error: null };
     this.guard = new TapGuard(TAP_GUARD_MS, () => this.timers.now());
     this.tiles = [...root.querySelectorAll('[data-tile]')].map((el) => this.#bind(el));
     this.note = root.querySelector('[data-other-look]');
+    this.message = root.querySelector('[data-look-note]');
+    this.messageText = root.querySelector('[data-look-note-text]');
   }
 
   /** Show a control state ({value, status, available}). */
@@ -125,6 +141,11 @@ export class TileGroup {
     if (this.note) {
       const keys = this.tiles.map((t) => t.key);
       this.note.hidden = !otherLookActive(keys, this.state, { broken: this.broken });
+    }
+    if (this.message) {
+      const text = lookNote(this.state, { broken: this.broken });
+      if (this.messageText) this.messageText.textContent = text;
+      this.message.hidden = !text;
     }
   }
 
@@ -206,10 +227,15 @@ export class TileGroup {
     return tile.el.getAttribute('aria-disabled') === 'true';
   }
 
+  /** A repeat tap only nudges, unless this group may re-apply its looks. */
+  #nudgeOnly(tile) {
+    return !this.reapply && isRepeatTap(tile.key, this.state);
+  }
+
   #tap(tile) {
     if (this.#disabled(tile)) return;
     if (!this.guard.allow(tile.el)) return;
-    if (isRepeatTap(tile.key, this.state)) {
+    if (this.#nudgeOnly(tile)) {
       this.nudge(tile.key);
       return;
     }
@@ -218,7 +244,7 @@ export class TileGroup {
 
   #beginHold(tile) {
     if (tile.holding || this.#disabled(tile)) return;
-    if (isRepeatTap(tile.key, this.state)) {
+    if (this.#nudgeOnly(tile)) {
       if (this.guard.allow(tile.el)) this.nudge(tile.key);
       return;
     }

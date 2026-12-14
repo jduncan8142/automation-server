@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -229,7 +229,11 @@ def _advanced_access(conn: HTTPConnection, slug: str) -> _Advanced | None:
 
 # --------------------------------------------------------------------------- tab contents
 def _lights_tab(
-    site: SiteConfig, items: Sequence[PlacedControl], states: Mapping[str, Any], broken: Mapping[str, str]
+    site: SiteConfig,
+    items: Sequence[PlacedControl],
+    states: Mapping[str, Any],
+    broken: Mapping[str, str],
+    reapply: Collection[str] = (),
 ) -> Any:
     scenes, levels = [], []
     for item in items:
@@ -243,6 +247,7 @@ def _lights_tab(
                     broken=item.control.id in broken,
                     unavailable_text=offline_label(site, item.control),
                     resend=True,
+                    reapply=item.control.id in reapply,
                 )
             )
         else:
@@ -266,7 +271,11 @@ def _sound_tab(
 
 
 def _control_tab(
-    site: SiteConfig, items: Sequence[PlacedControl], states: Mapping[str, Any], broken: Mapping[str, str]
+    site: SiteConfig,
+    items: Sequence[PlacedControl],
+    states: Mapping[str, Any],
+    broken: Mapping[str, str],
+    reapply: Collection[str] = (),
 ) -> Any:
     """A group's controls, each in its own form: scene tiles and level cards, then channel strips."""
     strips = [i for i in items if is_sound(i)]
@@ -274,9 +283,11 @@ def _control_tab(
     if not others:
         return _sound_tab(site, strips, states, broken)
     if not strips:
-        return _lights_tab(site, others, states, broken)
+        return _lights_tab(site, others, states, broken, reapply)
     return Div(
-        _lights_tab(site, others, states, broken), _sound_tab(site, strips, states, broken), cls="adv-mixed"
+        _lights_tab(site, others, states, broken, reapply),
+        _sound_tab(site, strips, states, broken),
+        cls="adv-mixed",
     )
 
 
@@ -434,6 +445,7 @@ def advanced_page(req: Request, slug: str) -> Any:
     states = svc.controls.snapshot(ids)
     health = svc.controls.health()
     broken = svc.controls.broken()
+    reapply = svc.controls.reapply_controls()
     device_ids = panel_device_ids(site, panel)
     settings = panel_settings(svc, panel)
 
@@ -452,7 +464,7 @@ def advanced_page(req: Request, slug: str) -> Any:
     def tab_body(tab: AdvancedTab) -> Any:
         if tab is PANEL_TAB:
             return _panel_tab(req, svc, panel, granted.access, device_ids, health, can_theme=can_theme)
-        return _control_tab(site, tab.items, states, broken)
+        return _control_tab(site, tab.items, states, broken, reapply)
 
     body = Div(
         Div(_tabs(tabs, selected), _warnings(site, device_ids, health), cls="adv-bar"),
@@ -488,6 +500,7 @@ def advanced_page(req: Request, slug: str) -> Any:
         skip_pin=True,
         modules=kiosk_assets(),
         sprite=static_url(SPRITE_URL),
+        reapply=reapply,
     )
     page = kiosk_page(
         f"{panel.name} · Advanced",

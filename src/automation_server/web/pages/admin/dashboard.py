@@ -339,6 +339,8 @@ async def control_resend(req: Request, control_id: str) -> Response:
     result = await svc.controls.resend(user_actor(user, req, conn_id="dashboard"), control.id)
     if result.ok and result.noop:
         return _toast(f"{control.label}: {result.error or 'already active'}; nothing was sent.", "info")
+    if result.ok and result.error:  # sent, but not completely
+        return _toast(f"{control.label}: sent again. {result.error}.", "warning")
     if result.ok:
         return _toast(f"{control.label}: sent again.", "success")
     return _toast(f"{control.label}: {result.error or 'could not be sent'}.", "error")

@@ -85,6 +85,9 @@
   font-size: var(--fs-sub); font-weight: 600; color: var(--text-2);
 }
 .tiles-note .icon { width: 18px; height: 18px; flex: none; color: var(--text-muted); }
+/* the state's message (another look still running, a look that could not be stopped): words + icon */
+.tiles-note.is-warn { color: var(--warn); border-color: var(--warn-line); }
+.tiles-note.is-warn .icon { color: var(--warn); }
 .tiles {
   --cols: 4;
   display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(96px, 1fr);

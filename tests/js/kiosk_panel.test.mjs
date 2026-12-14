@@ -87,7 +87,7 @@ class FakeLive {
   }
 }
 
-function page(section = 'main', { mods = {}, fetch, extra } = {}) {
+function page(section = 'main', { mods = {}, fetch, extra, tweak } = {}) {
   const doc = new FakeDocument();
   const tile = (key) =>
     h(doc, 'button', { class: 'tile', 'data-tile': true, 'data-control': 'room.lights', 'data-option': key },
@@ -111,6 +111,7 @@ function page(section = 'main', { mods = {}, fetch, extra } = {}) {
   doc.addEventListener('toast', (e) => toasts.push(e.detail));
   const location = { replaced: null, reloaded: 0, replace(u) { this.replaced = u; }, reload() { this.reloaded += 1; } };
   const model = structuredClone({ ...MODEL, section });
+  tweak?.(model);
   const app = new PanelApp(model, { TileGroup, ...mods }, doc, { location, fetch });
   app.live = new FakeLive();
   app.mount();
@@ -152,6 +153,20 @@ test('a noop ack restores the shown state (no state message follows)', () => {
   assert.ok(tile('full').classList.contains('is-pending'));
   app.onMessage({ type: 'ack', id: 1, ok: true, applied: 'full', noop: true });
   assert.ok(!tile('full').classList.contains('is-pending'));
+});
+
+test('a repeat tap re-applies the look when the model allows it, and an incomplete send warns', () => {
+  const plain = page();
+  plain.app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'confirmed', available: true, seq: 11 });
+  plain.tile('full').click();
+  assert.deepEqual(plain.app.live.sent, [], 'no reapply in the model: a repeat tap only nudges');
+
+  const { app, tile, toasts } = page('main', { tweak: (model) => { model.controls['room.lights'].reapply = true; } });
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'confirmed', available: true, seq: 11 });
+  tile('full').click();
+  assert.deepEqual(app.live.sent, [{ control: 'room.lights', op: 'select', value: 'full', type: 'cmd', id: 1 }]);
+  app.onMessage({ type: 'ack', id: 1, ok: true, applied: 'full', noop: false, error: 'Look applied, but these could not be stopped: Off' });
+  assert.deepEqual(toasts.at(-1), { message: 'Lights: Look applied, but these could not be stopped: Off', kind: 'warning', timeout: 5000 });
 });
 
 test('offline taps never fail silently', () => {

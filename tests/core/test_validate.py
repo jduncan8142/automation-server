@@ -85,16 +85,17 @@ def test_example_seeds_validate(secrets: SecretStore) -> None:
         registry=load_registry(include_entry_points=False),
         secrets=secrets,
     )
-    assert codes(site_report) == ["secret_missing"] and site_report.issues[0].device_id == "qlc_ws"
+    # the sample site sends its looks over QLC+ OSC: one note per scene group about the Solo Frame
+    assert codes(site_report) == ["secret_missing", "look_group_ignored"]
+    assert site_report.issues[0].device_id == "qlc_ws"
     secrets.write("qlc_web_password", "pw")
-    assert (
+    assert codes(
         validate_site(
             seed.load_seed_file(EXAMPLES / "sample-site" / "seed.toml"),
             registry=load_registry(include_entry_points=False),
             secrets=secrets,
-        ).issues
-        == []
-    )
+        )
+    ) == ["look_group_ignored"]
 
 
 def test_data_only_checks_without_a_registry() -> None:
@@ -314,3 +315,94 @@ def test_registry_loading_never_touches_the_loop() -> None:
     site = seed.load_seed_file(EXAMPLES / "sample-site" / "seed.toml")
     report = validate_site(site, registry=load_registry(include_entry_points=False))
     assert report.ok
+
+
+# --------------------------------------------------------------------------- clean look changes
+def look(key: str, *bindings: Binding) -> Option:
+    return Option(key=key, label=key.title(), bindings=bindings)
+
+
+def looks(control_id: str, *options: Option) -> Control:
+    return Control(id=control_id, kind=ControlKind.SCENE_GROUP, label=control_id, options=options)
+
+
+def test_one_look_in_two_scene_groups_is_a_warning(registry: DriverRegistry) -> None:
+    site = SiteConfig(
+        devices=(Device(id="d", name="d", driver="sim"),),
+        controls=(
+            looks(
+                "main",
+                look("a", Binding(device="d", address="/a")),
+                look("b", Binding(device="d", address="/b")),
+            ),
+            looks(
+                "all",
+                look("a", Binding(device="d", address="/a")),
+                look("c", Binding(device="d", address="/c")),
+            ),
+            looks(
+                "fb",  # feedback-only bindings on a shared point are fine (they never command it)
+                look("x", Binding(device="d", address="/x")),
+                look(
+                    "a",
+                    Binding(device="d", address="/a", role=BindingRole.FEEDBACK),
+                    Binding(device="d", address="/y"),
+                ),
+            ),
+        ),
+    )
+    report = validate_site(site, registry=registry)
+    assert report.ok and codes(report) == ["shared_look_address"]
+    issue = report.warnings[0]
+    assert (issue.control_id, issue.device_id, issue.address) == ("main", "d", "/a")
+    assert "2 scene groups (main, all)" in issue.message and "look filter" in issue.message
+    assert report.broken_controls() == {}
+
+
+def test_looks_spread_over_devices_are_a_warning(registry: DriverRegistry) -> None:
+    on_both = looks(
+        "both",
+        look("a", Binding(device="d1", address="/a"), Binding(device="d2", address="/a")),
+        look("b", Binding(device="d1", address="/b"), Binding(device="d2", address="/b")),
+    )
+    split = looks(
+        "split",
+        look("a", Binding(device="d1", address="/sa")),
+        look("b", Binding(device="d2", address="/sb")),
+    )
+    site = SiteConfig(
+        devices=(Device(id="d1", name="d1", driver="sim"), Device(id="d2", name="d2", driver="sim")),
+        controls=(on_both, split),
+    )
+    report = validate_site(site)  # a data check: no drivers needed
+    assert codes(report) == ["looks_span_devices"] and report.warnings[0].control_id == "split"
+    assert "(d1, d2)" in report.warnings[0].message
+
+
+def test_a_driver_that_ignores_the_look_group_says_how_to_set_it_up(registry: DriverRegistry) -> None:
+    class SoloFrame(SimDriver):
+        kind: ClassVar[str] = "solo.frame"
+        recall_group_note: ClassVar[str] = "put every look in one Solo Frame"
+
+    registry = DriverRegistry({"sim": SimDriver, "solo.frame": SoloFrame})
+    site = SiteConfig(
+        devices=(Device(id="osc", name="o", driver="solo.frame"), Device(id="sim", name="s", driver="sim")),
+        controls=(
+            looks(
+                "lights",
+                look("a", Binding(device="osc", address="/a")),
+                look("b", Binding(device="osc", address="/b")),
+            ),
+            looks("single", look("a", Binding(device="osc", address="/s"))),  # one look: nothing to exclude
+            looks(
+                "plain",
+                look("a", Binding(device="sim", address="/a")),
+                look("b", Binding(device="sim", address="/b")),
+            ),
+        ),
+    )
+    report = validate_site(site, registry=registry)
+    assert [(i.code, i.control_id, i.message) for i in report.issues] == [
+        ("look_group_ignored", "lights", "lights: put every look in one Solo Frame")  # once per control
+    ]
+    assert validate_site(site).issues == []  # without drivers the note is not known

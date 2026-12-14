@@ -470,6 +470,7 @@ class X32Driver(BaseDriver):
     """Behringer X32/M32 over OSC/UDP; see the module docstring for behaviour and configuration."""
 
     kind: ClassVar[str] = "x32.osc"
+    idempotent_recall = False  # a scene load resets the console: never repeat one
     config_model: ClassVar[type[BaseModel]] = X32Config
     icon: ClassVar[str] = "sliders-vertical"
     address_hints: ClassVar[Mapping[AddressKind, str]] = {

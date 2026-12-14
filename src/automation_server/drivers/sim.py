@@ -15,7 +15,9 @@ Behaviour:
   the value did not change, like a console answering a confirm-GET). A command lost to ``drop_rate``, or
   one still in flight when the device goes offline, is never applied and never confirmed.
 - **Recall groups are exclusive:** recalling one point reports the other points of ``group`` inactive
-  (``False``, emitted only when they change).
+  (``False``, emitted only when they change). Recalling the active point again is harmless
+  (``idempotent_recall``, like ``qlcplus.ws``); ``idempotent_recall = false`` in the config models a
+  toggle path such as ``qlcplus.osc``, where the server never re-sends an active look.
 - **Offline:** commands raise :class:`DeviceUnavailable` (the driver knows they would be lost) and
   ``read()`` returns ``None`` (no answer).
 - **``health_from``:** borrows a sibling device's health capped at DEGRADED, like ``qlcplus.osc``
@@ -78,6 +80,8 @@ class SimConfig(BaseModel):
     start_offline: bool = False
     health_from: DeviceId | None = None
     """Device id whose health this device borrows, capped at DEGRADED (like ``qlcplus.osc``)."""
+    idempotent_recall: bool = True
+    """False models a toggle path (``qlcplus.osc``): an active look is never re-sent."""
 
 
 SimOp = Literal["recall", "level", "mute"]
@@ -117,6 +121,7 @@ class SimDriver(BaseDriver):
         self._latency_s = cfg.latency_ms / 1000.0
         self._drop_rate = cfg.drop_rate
         self._health_from = cfg.health_from
+        self.idempotent_recall = cfg.idempotent_recall  # per device: false models a toggle path
         self._online = not cfg.start_offline
         self._started = False
         self._values: dict[str, PointValue] = {}

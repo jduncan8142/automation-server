@@ -82,11 +82,22 @@ decisions: [`docs/adr/`](docs/adr/README.md).
 : *Pending*: a command was sent and the device has not answered yet. *Confirmed*: the value was reported
   by a device (push, reply, poll or a feedback binding). *Assumed*: sent over a one-way path that cannot
   confirm (e.g. QLC+ OSC without read-back). Also *unknown* (no information yet) and *error* (failed or
-  not confirmed in time). The UI never shows state by colour alone. Code: `core/state.py`.
+  not confirmed in time). A scene group is *confirmed* only when its look reports active **and no other
+  look does**; otherwise it is *error* with a plain message ("Previous look still running: Full", "Several
+  looks running: …", "Look applied, but these could not be stopped: …") until the others stop. The UI
+  never shows state by colour alone. Code: `core/state.py`, `core/reconcile.py`.
 
 **Re-send** (`force_select`)
 : Sending a control's value again even though the server thinks it is already in effect; used when an
-  assumed state is wrong. Available on the advanced page and the admin dashboard.
+  assumed state is wrong. Available on the advanced page and the admin dashboard. Refused for a look the
+  device reports running (a second QLC+ Toggle pulse would turn it off), unless the look can be
+  re-applied.
+
+**Re-apply**
+: Selecting the look that is already shown, to send it again: it starts the look (harmless) and stops
+  every other look of the group, clearing a drifted or mixed stage. Only where every command driver of
+  that look sets `idempotent_recall` (QLC+ over the web API, the `sim` driver); never on QLC+ OSC Toggle
+  buttons. Panels then let a tap on the active tile send instead of only nudging it.
 
 **Re-assert** (`reassert_on`)
 : Re-sending a control's last commanded value when a named device comes back online (e.g. QLC+ resets

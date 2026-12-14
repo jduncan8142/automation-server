@@ -7,16 +7,25 @@
   applied). Only primary points are watched. The index also maps every bound point and device (command
   bindings included) to its controls, for availability and runtime binding errors. Rebuilt on every
   config change, and each driver's ``watch()`` set is re-sent.
-- **Scene groups.** An option is active when its primary feedback reports ``True`` (latest True wins).
-  When the active option reports ``False`` and nothing else is active, the value becomes ``None``; if
-  another option still reports active, the most recent of those wins. A ``False`` from an option that
-  is not the current value changes nothing (so it never "confirms" a pending select of another option;
-  the exception is an ASSUMED "nothing active", which the service shows while the read-back device is
-  down, and which any report settles again),
-  and neither does a ``False`` for the option a select is still PENDING on: it may describe the device
-  from before the pulse landed, and accepting it would re-enable a second pulse (which toggles a QLC+
-  look off). The confirm timer settles that case (ERROR, then a ``read()``). The tracker only keeps
-  options that still exist (:meth:`SceneTracker.keep_options` after every config change).
+- **Scene groups.** An option is active while its primary feedback reports ``True``; a newly
+  started option (a ``False`` → ``True`` change) becomes the shown value, and re-reports of an option
+  that is already active (a ``read()`` answer, a resync) never reorder them. A group is CONFIRMED only
+  when the shown option reports active **and no other option does** (:func:`scene_status`):
+  otherwise it is ERROR with the shown option as its value and a plain message —
+  "Previous look still running: <labels>" when the shown look is the one the server last commanded,
+  "Several looks running: <labels>" when it was started elsewhere (desk presses), or "Look applied,
+  but these could not be stopped: <labels>" for looks a recall could not stop
+  (:meth:`SceneTracker.command` ``suspects``; cleared when they report inactive or by the next
+  command). It heals by itself: when the other looks report inactive, the group becomes CONFIRMED.
+  While a select is PENDING, nothing but "the target is active and alone" settles it (a ``True`` of
+  another option, the target's own ``False`` or a target that is active next to others all leave it
+  PENDING); the service decides at the end of the confirm window (``ControlService._expire``: the
+  mixed ERROR, CONFIRMED when the tracker already knows the target runs alone, else "Not confirmed").
+  When the shown option reports ``False``, the most recent other active option (or ``None``) is shown.
+  A ``False`` from an option that is not shown only re-checks the shown option's mixed state; the
+  exception is an ASSUMED "nothing active", which the service shows while the read-back device is
+  down, and which any report settles again. The tracker only keeps options that still exist
+  (:meth:`SceneTracker.keep_options` after every config change).
 - **Levels.** Feedback is mapped back through the binding's ``min``/``max`` (``core.mapping.from_device``).
 - **Confirmed vs assumed reports.** A ``PointEvent(confirmed=True)`` sets the value with status
   CONFIRMED and clears ``error``. An unconfirmed report only fills in a control that has no better
@@ -43,6 +52,9 @@ from automation_server.drivers.base import AddressKind, PointEvent
 __all__ = [
     "DEVICE_ORIGIN",
     "DUE_TOLERANCE_S",
+    "PREVIOUS_LOOK_RUNNING",
+    "SEVERAL_LOOKS_RUNNING",
+    "UNSTOPPED_LOOKS",
     "BindingRef",
     "ConfirmTimers",
     "ReverseIndex",
@@ -50,6 +62,7 @@ __all__ = [
     "apply_point_event",
     "finite_float",
     "point_value",
+    "scene_status",
 ]
 
 DEVICE_ORIGIN: Final = "device"
@@ -58,6 +71,13 @@ DUE_TOLERANCE_S: Final = 1e-6
 """Clock work due within this much of "now" counts as due (float rounding of ``now + delay``)."""
 
 _NO_OVERRIDE_UNCONFIRMED = frozenset({Status.PENDING, Status.CONFIRMED})
+
+PREVIOUS_LOOK_RUNNING: Final = "Previous look still running: {}"
+"""The shown look is the one the server last commanded, and others still report active."""
+SEVERAL_LOOKS_RUNNING: Final = "Several looks running: {}"
+"""Several looks report active and the shown (newest) one was started elsewhere."""
+UNSTOPPED_LOOKS: Final = "Look applied, but these could not be stopped: {}"
+"""A recall could not stop these looks and nothing has reported them inactive since."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,18 +195,32 @@ class ConfirmTimers:
 
 
 class SceneTracker:
-    """Which options of each scene group currently report active, in report order."""
+    """Per scene group: which options report active (in the order they became active), which option
+    the server last commanded, and which options its recall could not stop (*suspects*)."""
 
     def __init__(self) -> None:
         self._active: dict[str, dict[str, int]] = {}
         self._order = itertools.count()
+        self._commanded: dict[str, str] = {}
+        self._suspects: dict[str, set[str]] = {}
 
-    def report(self, control_id: str, option_key: str, active: bool) -> None:
+    def report(self, control_id: str, option_key: str, active: bool) -> bool:
+        """Record one report; True when the option was not active before (it just started). A
+        re-report of an active option keeps its place (reads and resyncs never reorder looks)."""
         options = self._active.setdefault(control_id, {})
         if active:
+            if option_key in options:
+                return False
             options[option_key] = next(self._order)
-        else:
-            options.pop(option_key, None)
+            return True
+        options.pop(option_key, None)
+        suspects = self._suspects.get(control_id)
+        if suspects is not None:
+            suspects.discard(option_key)  # reported stopped: no longer in doubt
+        return False
+
+    def is_active(self, control_id: str, option_key: str) -> bool:
+        return option_key in self._active.get(control_id, {})
 
     def latest(self, control_id: str) -> str | None:
         """The most recently activated option that still reports active, or None."""
@@ -195,22 +229,76 @@ class SceneTracker:
             return None
         return max(options, key=options.__getitem__)
 
+    def others(self, control_id: str, option_key: str) -> list[str]:
+        """Options other than ``option_key`` that report active, newest first."""
+        options = self._active.get(control_id, {})
+        return sorted((k for k in options if k != option_key), key=options.__getitem__, reverse=True)
+
+    def command(self, control_id: str, option_key: str, suspects: Iterable[str] = ()) -> None:
+        """The server sent ``option_key``; ``suspects`` are options its recall could not stop (any
+        earlier suspects are replaced: the new recall sent its own stops)."""
+        self._commanded[control_id] = option_key
+        doubt = {k for k in suspects if k != option_key}
+        if doubt:
+            self._suspects[control_id] = doubt
+        else:
+            self._suspects.pop(control_id, None)
+
+    def commanded(self, control_id: str) -> str | None:
+        return self._commanded.get(control_id)
+
+    def suspects(self, control_id: str) -> list[str]:
+        """Options a recall of the commanded option could not stop and that have not reported
+        inactive since (sorted)."""
+        return sorted(self._suspects.get(control_id, ()))
+
     def retain(self, control_ids: Iterable[str]) -> None:
         keep = set(control_ids)
-        for control_id in [c for c in self._active if c not in keep]:
-            del self._active[control_id]
+        for table in (self._active, self._commanded, self._suspects):
+            for control_id in [c for c in table if c not in keep]:
+                del table[control_id]
 
     def keep_options(self, control_id: str, keys: Container[str]) -> None:
         """Forget activity of options of ``control_id`` that are not in ``keys`` (removed by a reload)."""
         options = self._active.get(control_id)
-        if options is None:
-            return
-        for key in [k for k in options if k not in keys]:
-            del options[key]
+        if options is not None:
+            for key in [k for k in options if k not in keys]:
+                del options[key]
+        if self._commanded.get(control_id) is not None and self._commanded[control_id] not in keys:
+            del self._commanded[control_id]
+        suspects = self._suspects.get(control_id)
+        if suspects is not None:
+            self._suspects[control_id] = {k for k in suspects if k in keys}
 
     def forget(self, control_id: str) -> None:
         """Drop everything known about one scene group (its bindings changed)."""
         self._active.pop(control_id, None)
+        self._commanded.pop(control_id, None)
+        self._suspects.pop(control_id, None)
+
+
+def scene_status(
+    tracker: SceneTracker, control: Control, value: str, *, confirmed: bool = True
+) -> tuple[Status, str | None]:
+    """``(status, error)`` of a scene group showing ``value``, an option that reports active.
+
+    CONFIRMED (ASSUMED for an unconfirmed report) when no other option reports active and no recall
+    left one in doubt; otherwise ERROR with a plain message naming the other looks (module
+    docstring)."""
+    others = tracker.others(control.id, value)
+    commanded = tracker.commanded(control.id) == value
+    doubt = [k for k in tracker.suspects(control.id) if k != value and k not in others] if commanded else []
+    if not others and not doubt:
+        return (Status.CONFIRMED if confirmed else Status.ASSUMED), None
+    if not others:
+        return Status.ERROR, UNSTOPPED_LOOKS.format(_labels(control, doubt))
+    if commanded:
+        return Status.ERROR, PREVIOUS_LOOK_RUNNING.format(_labels(control, [*others, *doubt]))
+    return Status.ERROR, SEVERAL_LOOKS_RUNNING.format(_labels(control, [value, *others]))
+
+
+def _labels(control: Control, keys: Sequence[str]) -> str:
+    return ", ".join(option.label if (option := control.option(key)) is not None else key for key in keys)
 
 
 def finite_float(value: object) -> float | None:
@@ -271,28 +359,49 @@ def apply_point_event(
         if control.kind is ControlKind.SCENE_GROUP:
             if ref.option_key is None:
                 continue
-            changed, value = _scene_value(tracker, control.id, ref.option_key, bool(value), current)
-            if not changed:
+            outcome = _scene_report(tracker, control, ref.option_key, bool(value), current, event.confirmed)
+            if outcome is None:
                 continue
-        status = Status.CONFIRMED if event.confirmed else Status.ASSUMED
-        new = store.apply(control.id, value=value, status=status, origin=DEVICE_ORIGIN, error=None)
+            value, status, error = outcome
+        else:
+            status, error = (Status.CONFIRMED if event.confirmed else Status.ASSUMED), None
+        new = store.apply(control.id, value=value, status=status, origin=DEVICE_ORIGIN, error=error)
         if new is not None:
             changes.append((control.id, new))
     return changes
 
 
-def _scene_value(
-    tracker: SceneTracker, control_id: str, option_key: str, active: bool, current: ControlState | None
-) -> tuple[bool, StateValue]:
-    """``(changed, value)``: the scene group's value after one option's report."""
-    tracker.report(control_id, option_key, active)
-    if active:
-        return True, option_key
-    if current is not None and current.value is None and current.status is Status.ASSUMED:
+def _scene_report(
+    tracker: SceneTracker,
+    control: Control,
+    option_key: str,
+    active: bool,
+    current: ControlState | None,
+    confirmed: bool,
+) -> tuple[StateValue, Status, str | None] | None:
+    """``(value, status, error)`` of a scene group after one option's report, or None for "no
+    change" (rules in the module docstring)."""
+    started = tracker.report(control.id, option_key, active)
+    shown = current.value if current is not None else None
+    if current is not None and current.status is Status.PENDING:
+        # A select in its confirm window: only "the target is active, and alone" settles it.
+        if not isinstance(shown, str) or not tracker.is_active(control.id, shown):
+            return None
+        status, error = scene_status(tracker, control, shown, confirmed=confirmed)
+        return (shown, status, error) if status is not Status.ERROR else None
+    value: StateValue
+    if active and (started or not (isinstance(shown, str) and tracker.is_active(control.id, shown))):
+        value = option_key  # a look that just started (or the shown one is not running): newest wins
+    elif isinstance(shown, str) and tracker.is_active(control.id, shown):
+        value = shown  # the shown look still runs: re-check whether it runs alone
+    elif current is not None and shown is None and current.status is Status.ASSUMED:
         # "nothing active", shown ASSUMED while its read-back device was down: reports confirm it again
-        return True, tracker.latest(control_id)
-    if current is None or current.value != option_key:
-        return False, None  # an inactive report from an option that is not shown changes nothing
-    if current.status is Status.PENDING:
-        return False, None  # "not yet": the select's own confirmation or its timeout settles it
-    return True, tracker.latest(control_id)
+        value = tracker.latest(control.id)
+    elif not active and shown == option_key:
+        value = tracker.latest(control.id)  # the shown look stopped: the newest one still running
+    else:
+        return None  # an inactive report from an option that is not shown changes nothing
+    if not isinstance(value, str):
+        return value, (Status.CONFIRMED if confirmed else Status.ASSUMED), None
+    status, error = scene_status(tracker, control, value, confirmed=confirmed)
+    return value, status, error

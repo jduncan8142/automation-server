@@ -7,13 +7,16 @@
  *   model, so a new release never runs a stale cached submodule. slider.js, theme.js and toasts.js are
  *   loaded by the page shell; this file only talks to them through events (slider:input /
  *   slider:update, theme:apply, toast).
- * - Commands: tiles → `select` (repeat taps on the active tile never send), sliders → `set` (the
+ * - Commands: tiles → `select` (repeat taps on the active tile never send, unless the model says the
+ *   control can `reapply` its looks), sliders → `set` (the
  *   slider throttles to 20/s), mutes → `set` with the opposite of what is shown (never `toggle`),
  *   Re-send → `force_select`. Mute and Re-send take one tap per 600 ms (guard.js guardTap: a double
  *   tap never sends twice), and Re-send stays disabled until its ack. Each command has an id; the UI
  *   changes optimistically and reverts when the `ack` says no (with a toast), when it cannot be sent
- *   (offline: a toast, never a silent tap) or when the connection drops before the ack. A tap on an
- *   unavailable level card says why in a toast.
+ *   (offline: a toast, never a silent tap) or when the connection drops before the ack. An `ok` ack
+ *   that carries an `error` (and is not a no-op) was sent but not completely, e.g. "Look applied, but
+ *   these could not be stopped: …": it becomes a warning toast. A tap on an unavailable level card
+ *   says why in a toast.
  * - Faders: level cards render a vertical fader and a horizontal twin for portrait panels (CSS shows
  *   one). Server values and mute state go only to the faders on screen, so a hidden twin never writes
  *   the shared readout during a drag; a resize or a tab switch re-syncs the newly shown ones. A
@@ -266,6 +269,8 @@ export class PanelApp {
     this.pending.delete(msg.id);
     if (msg.ok) {
       entry.onOk?.(msg);
+      // sent, but not completely (a look that could not be stopped, a device that missed it)
+      if (!msg.noop && msg.error) this.toast(`${this.#label(entry.control)}: ${msg.error}`, 'warning');
       return;
     }
     if (msg.code === 'rate') this.toast('Slow down a little — too many changes at once.', 'warning');
@@ -341,7 +346,7 @@ export class PanelApp {
       },
     );
     if (!sent) return false;
-    this.#optimistic(control, { ...before, value: key, status: 'pending' });
+    this.#optimistic(control, { ...before, value: key, status: 'pending', error: null });
     return true;
   }
 
@@ -488,10 +493,12 @@ export class PanelApp {
       for (const group of this.groups.get(id) ?? []) group.render(s, { broken });
       const busy = this.resending.has(id);
       for (const btn of this.doc.querySelectorAll(`[data-resend="${attrValue(id)}"]`)) {
-        // Re-send recovers a wrong *assumed* look; a confirmed one is never re-pulsed (it would toggle off),
-        // and a look this placement does not show is never re-sent from here (the server refuses it)
+        // Re-send recovers a wrong *assumed* look; a confirmed one is never re-pulsed (it would toggle off)
+        // unless the control re-applies looks harmlessly, and a look this placement does not show is
+        // never re-sent from here (the server refuses it)
         const shown = (entry.options ?? []).some((o) => o.key === s.value);
-        btn.disabled = !up || typeof s.value !== 'string' || !shown || s.status === 'confirmed' || busy;
+        const confirmed = s.status === 'confirmed' && !entry.reapply;
+        btn.disabled = !up || typeof s.value !== 'string' || !shown || confirmed || busy;
         btn.classList.toggle('is-pending', busy);
       }
       return;
@@ -666,6 +673,7 @@ export class PanelApp {
         onSelect: (key) => this.select(control, key),
         offlineText: entry.offline,
         broken: Boolean(entry.broken),
+        reapply: Boolean(entry.reapply),
       });
       if (!this.groups.has(control)) this.groups.set(control, []);
       this.groups.get(control).push(group);

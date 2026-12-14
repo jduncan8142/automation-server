@@ -10,7 +10,11 @@ Markup contracts read by the kiosk scripts (``static/js/panel.js`` and friends):
   idle text, e.g. "Press and hold"). Only the placement's looks are rendered
   (:meth:`~automation_server.core.model.Placement.shown_options`; hidden labels and keys never reach
   the page or the model). When the active look is not one of them, the group's ``[data-other-look]``
-  note ("Another look is active") is shown and no tile is active.
+  note ("Another look is active") is shown and no tile is active. The ``[data-look-note]`` note shows
+  the state's message (:func:`look_note`): "Previous look still running: …", "Several looks running:
+  …", "Look applied, but these could not be stopped: …", "Not confirmed by …". ``data-reapply="true"``
+  on the group (and ``reapply`` in the model) means a repeat tap on the active tile re-applies the look
+  (every command driver has ``idempotent_recall``); otherwise it only nudges.
 - **Faders** are the shared custom slider (``web.components.slider.Slider``: ``role="slider"``,
   relative drag, keyboard, never a native range input) with the viewer's *effective* cap
   (``min(placement.max_level, hard_max)``). ``panel.js`` listens for ``slider:input`` and pushes
@@ -35,7 +39,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -101,6 +105,7 @@ __all__ = [
     "is_sound",
     "json_block",
     "json_data",
+    "look_note",
     "offline_label",
     "other_look_active",
     "panel_device_ids",
@@ -403,6 +408,14 @@ def tile_state(option: Option, state: ControlState, *, available: bool, broken: 
     return "", "Press and hold" if option.confirm is ConfirmMode.HOLD else ""
 
 
+def look_note(state: ControlState, *, available: bool, broken: bool) -> str:
+    """The scene group's message line ("" when hidden; mirrors ``lookNote`` in tiles.js): the error
+    of an ERROR state, or the warning of a command that was sent but not completely."""
+    if broken or not available or not state.error:
+        return ""
+    return state.error
+
+
 OTHER_LOOK_TEXT: Final = "Another look is active"
 """The scene group note when the active look is one this placement does not show (mirrors tiles.js)."""
 
@@ -480,13 +493,16 @@ def SceneTiles(
     broken: bool = False,
     unavailable_text: str = "Offline",
     resend: bool = False,
+    reapply: bool = False,
 ) -> Any:
     """A scene group: heading (with "Re-send" on the advanced page) and its tile grid of the looks
-    ``placement`` shows, with the "Another look is active" note (hidden unless it applies)."""
+    ``placement`` shows, with the "Another look is active" note and the state's message line (each
+    hidden unless it applies). ``reapply``: the looks can be re-applied (see the module docstring)."""
     current = state or _UNKNOWN_STATE
     up = current.available if available is None else available
     options = placement.shown_options(control)
     other = other_look_active((o.key for o in options), current, available=up, broken=broken)
+    note = look_note(current, available=up, broken=broken)
     heading_id = dom_id("h", control.id)
     head_tools: Any = ""
     if resend:
@@ -496,11 +512,12 @@ def SceneTiles(
             type="button",
             cls="btn btn-resend",
             data_resend=control.id,
-            # a confirmed scene is never re-pulsed (a toggle would turn it off); Re-send fixes assumed ones
+            # a confirmed scene is never re-pulsed (a toggle would turn it off); Re-send fixes assumed ones,
+            # unless its drivers re-apply a look harmlessly
             disabled=broken
             or not up
             or not isinstance(current.value, str)
-            or current.status is Status.CONFIRMED
+            or (current.status is Status.CONFIRMED and not reapply)
             # the server refuses to re-send a look this placement does not show
             or current.value not in {o.key for o in options},
             title="Send the active scene to the lighting again (when it is not confirmed)",
@@ -515,6 +532,14 @@ def SceneTiles(
                 role="status",
                 data_other_look=True,
                 hidden=not other,
+            ),
+            P(
+                Icon("info"),
+                Span(note, data_look_note_text=True),
+                cls="tiles-note is-warn",
+                role="status",
+                data_look_note=True,
+                hidden=not note,
             ),
             head_tools,
             cls="sec-head",
@@ -532,6 +557,7 @@ def SceneTiles(
         cls="scenes",
         aria_labelledby=heading_id,
         data_scene_group=control.id,
+        data_reapply="true" if reapply else None,
     )
 
 
@@ -870,10 +896,14 @@ def _state_dict(state: ControlState, *, broken: bool = False) -> dict[str, Any]:
 
 
 def _control_entry(
-    site: SiteConfig, control: Control, broken: Mapping[str, str], placement: Placement | None = None
+    site: SiteConfig,
+    control: Control,
+    broken: Mapping[str, str],
+    placement: Placement | None = None,
+    reapply: Collection[str] = (),
 ) -> dict[str, Any]:
     """One ``controls`` entry of the panel model; a scene group lists only the looks ``placement``
-    shows (every look without one)."""
+    shows (every look without one) and says whether a repeat tap re-applies the look (``reapply``)."""
     entry: dict[str, Any] = {
         "kind": control.kind.value,
         "label": control.label,
@@ -886,6 +916,7 @@ def _control_entry(
             {"key": o.key, "label": o.label, "icon": o.icon, "confirm": o.confirm.value}
             for o in (placement.shown_options(control) if placement is not None else control.options)
         ]
+        entry["reapply"] = control.id in reapply
     elif control.kind is ControlKind.LEVEL:
         entry["display"] = control.params.display.value
         entry["step"] = control.params.step
@@ -914,12 +945,14 @@ def panel_model(
     skip_pin: bool,
     modules: Mapping[str, str],
     sprite: str,
+    reapply: Collection[str] = (),
 ) -> dict[str, Any]:
-    """Everything ``panel.js`` needs, as plain JSON-able data (see :func:`PanelModel`)."""
+    """Everything ``panel.js`` needs, as plain JSON-able data (see :func:`PanelModel`). ``reapply``:
+    the scene groups whose looks can be re-applied (``ControlService.reapply_controls``)."""
     controls: dict[str, Any] = {}
     placements = []
     for item in items:
-        controls[item.control.id] = _control_entry(site, item.control, broken, item.placement)
+        controls[item.control.id] = _control_entry(site, item.control, broken, item.placement, reapply)
         if item.mute is not None:
             controls[item.mute.id] = _control_entry(site, item.mute, broken)
         placements.append(

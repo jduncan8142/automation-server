@@ -2,7 +2,9 @@
 
 - :func:`demo_site` builds a small site: a scene group and a mute/volume pair on two sim devices, a
   command-only brightness level with ``reassert_on``, an advanced-only level, and a QLC+-like pair of
-  devices (``cmd`` sends, ``fb`` reports, ``cmd.health_from = "fb"``).
+  devices (``cmd`` sends, ``fb`` reports, ``cmd.health_from = "fb"``). The looks' command devices
+  (``lights``, ``cmd``) model QLC+ OSC Toggle buttons (``idempotent_recall = false``: an active look is
+  never re-sent); pass ``lights={"idempotent_recall": True}`` for a ``qlcplus.ws``-like path.
 - :class:`Harness` wires repo → DeviceManager → StateStore → ControlService with a
   :class:`RecordingPublisher`, starts the drivers and the event pump, and offers helpers to let the pump
   run (:meth:`Harness.settle`) and to move time (:meth:`Harness.advance`). The ``make_harness``
@@ -117,9 +119,9 @@ def demo_site(
         Panel(slug="lobby", name="Lobby", placements=(Placement(control=STAGE),)),
     )
     devices = (
-        sim("lights", "Lighting", **(lights or {})),
+        sim("lights", "Lighting", **{"idempotent_recall": False, **(lights or {})}),
         sim("audio", "Audio console", **(audio or {})),
-        sim("cmd", "Stage commands", health_from="fb"),
+        sim("cmd", "Stage commands", health_from="fb", idempotent_recall=False),
         sim("fb", "Stage feedback"),
     )
     return SiteConfig(devices=devices, controls=controls, panels=panels)

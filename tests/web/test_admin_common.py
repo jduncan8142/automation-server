@@ -186,7 +186,15 @@ NODE = shutil.which("node")
 ADMIN_JS = Path(__file__).resolve().parents[2] / "src/automation_server/static/js/admin.js"
 SHARED_TEST = """
 import assert from 'node:assert/strict';
-const { askConfirm, onHtmxConfirm, onHtmxError } = await import(process.argv[2]);
+const { askConfirm, controlNote, onHtmxConfirm, onHtmxError } = await import(process.argv[2]);
+
+// the live controls' status line mirrors dashboard._note(): a sent-but-incomplete warning shows too
+const warned = { value: 'full', status: 'pending', available: true, error: 'Not sent to Audio' };
+assert.deepEqual(controlNote(warned, false, 'scene_group'), ['Not sent to Audio', 'warn']);
+const plain = { ...warned, error: null };
+assert.deepEqual(controlNote({ ...plain, status: 'error' }), ['Not confirmed by the device', 'warn']);
+assert.deepEqual(controlNote({ ...plain, status: 'assumed' }), ['Assumed · no read-back', 'muted']);
+assert.deepEqual(controlNote(warned, true), ['Needs setup', 'warn']);
 
 function el(attrs = {}) {
   const listeners = {};

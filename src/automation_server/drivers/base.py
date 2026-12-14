@@ -12,6 +12,23 @@
 - *Never blocks start-up.* ``start()`` spawns tasks and returns; it never waits for the device.
 - *No dangerous commands.* ``check_address`` is an allowlist, not a denylist.
 
+- *Scene-group hints* (optional; ``ControlService`` reads them with ``getattr`` so plug-in drivers
+  that do not define them get the safe default):
+
+  - ``idempotent_recall`` (bool, default False): recalling the point that is already active is
+    harmless and stops the group's other members again (``qlcplus.ws``: starting a running function
+    is a no-op; ``sim``). Then the main screen may re-apply the shown look, and Re-send is allowed
+    while it is confirmed. False for toggle paths (``qlcplus.osc``: a second pulse turns the look off)
+    and for consoles where a recall resets state (``x32.osc`` scene loads).
+  - ``recall_group_note`` (str, default ""): non-empty when the driver ignores ``group`` and
+    exclusivity has to come from the device itself; the validator shows it once per scene group.
+  - ``can_confirm(address)`` (see ``ControlService`` §7.3 step 5).
+
+- *Incomplete recalls.* A recall that started the target but could not stop every ``group`` member
+  (an unresolvable member, or the link dropped between the start and the stops) raises
+  :class:`RecallIncomplete` instead of returning quietly or raising :class:`DeviceUnavailable`.
+  :class:`DeviceUnavailable` keeps meaning "nothing was sent".
+
 - *Runtime binding errors.* A point the driver cannot serve (a QLC+ function name that is missing,
   duplicated or contains ``|``; architecture §5.4, §6.4) is reported with
   ``BaseDriver._emit_binding_error(address, reason)`` and cleared with ``reason=None`` once it
@@ -79,6 +96,7 @@ __all__ = [
     "NotSupported",
     "PointEvent",
     "PointValue",
+    "RecallIncomplete",
     "SimulatedCommand",
     "Simulation",
     "Sink",
@@ -194,6 +212,18 @@ class DiscoveredPoint:
 
 class DeviceUnavailable(Exception):
     """The driver knows the command would be lost (e.g. its WebSocket is down)."""
+
+
+class RecallIncomplete(Exception):
+    """A recall that went out only in part: ``started`` says whether the target was started, and
+    ``unstopped`` lists the ``group`` addresses that may still be running (they could not be resolved,
+    or the link dropped before their stop was sent). Raised after everything that could be sent was
+    sent; :class:`DeviceUnavailable` means nothing was sent at all."""
+
+    def __init__(self, message: str, *, started: bool, unstopped: Sequence[str] = ()) -> None:
+        super().__init__(message)
+        self.started = started
+        self.unstopped: tuple[str, ...] = tuple(dict.fromkeys(unstopped))
 
 
 class InvalidAddress(ValueError):
@@ -332,6 +362,10 @@ class BaseDriver:
     """Icon (web sprite name) for this kind of device in the admin UI; "" lets the UI guess."""
     address_hints: ClassVar[Mapping[AddressKind, str]] = {}
     """The helper line under an address field, per address kind (the admin control form)."""
+    idempotent_recall: bool = False
+    """Recalling the active point again is harmless and re-stops the group (module docstring)."""
+    recall_group_note: ClassVar[str] = ""
+    """Non-empty when ``recall`` ignores ``group``: how exclusivity must be set up on the device."""
 
     @classmethod
     def address_hint(cls, kind: AddressKind, address: str) -> str:
