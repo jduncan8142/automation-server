@@ -23,13 +23,21 @@ decisions: [`docs/adr/`](docs/adr/README.md).
 
 **Placement**
 : A control put on a panel section, with a position, an optional `max_level` **cap**, an optional paired
-  `mute` control, an optional label override and, for a `scene_group`, an optional **look filter**
-  (`options`: the option keys shown there; none = all). The same control can be placed on several panels
-  and in both sections with different caps and filters, e.g. 4 everyday looks on `main` and all 12 on
-  `advanced`. Panels cannot select a look their placement hides, never see its label or key (a live
-  hidden look is "another look"), but choosing a shown look still stops a hidden one. A filter none of
-  whose looks exists any more **fails closed**: that section shows "Needs setup" for the control and no
-  look. Never split one set of looks across two scene groups instead.
+  `mute` control, an optional label override and, for a `scene_group`, an optional **look filter**. The
+  same control can be placed on several panels and in both sections with different caps and filters,
+  e.g. 4 everyday looks on `main` and all 12 on `advanced`. Never split one set of looks across two
+  scene groups instead. Code: `core/model.py` (`Placement`).
+
+**Look filter**
+: The looks of a `scene_group` one placement shows and lets panel actors select (unset = all). Panels
+  cannot select a look their placement hides and never see its label or key (a live hidden look is
+  "another look"), but choosing a shown look still stops a hidden one. A filter none of whose looks
+  exists any more (or an empty one) **fails closed**: that section shows "Needs setup" for the control
+  and no look. Code names: stored as the placement's `options` (seed key and DB column, a list of option
+  keys); at runtime a `LookFilter` (`Placement.option_filter`; `shows_all`, `allows(key)`,
+  `fails_closed`), with `Placement.shown_options` (the options it renders), `Placement.needs_looks`
+  (fails closed), `ControlService.viewer_options` (a panel viewer's filter) and the layout editor's
+  ticked `row.looks`.
 
 **Admin console**
 : The signed-in pages under `/admin` (dashboard, panels, controls, devices, users, security, audit,
@@ -90,6 +98,25 @@ decisions: [`docs/adr/`](docs/adr/README.md).
   stays active with a warning. That message is a **look note**: kept structured (which looks), so each
   panel gets it worded for the looks it shows (`core/looks.py`). The UI never shows state by colour
   alone. Code: `core/state.py`, `core/reconcile.py`.
+
+**Suspect** (look)
+: A look of a scene group that a recall could not prove stopped: the driver could not stop it, or the
+  recall never reached the device that would have. While suspects remain, the new look is not
+  *confirmed* ("Look applied, but these could not be stopped: …"); a look stops being a suspect when it
+  reports inactive or the next recall stops it. Code: `SceneTracker.suspects` (`core/reconcile.py`).
+
+**Owed stops**
+: Stops a QLC+ web-API recall could not send because the connection dropped after it started the new
+  look. The driver remembers them and sends them right after the next connect, but only if the target
+  look is still running and the QLC+ function list is unchanged; a newer recall covering those looks,
+  or a reload that unbinds them, drops them. Code: `_Owed` in `drivers/qlcplus/ws.py`.
+
+**Sent, not acknowledged**
+: A scene recall that went out but got no answer within the send timeout. The command fails, but the
+  state says "Sent, not acknowledged" (never silently unchanged) while the recall may still land, and the
+  feedback is read back. If it lands after all, the look is recorded as if just sent and audited
+  ("Applied after a timeout"). With several bindings, one that timed out next to one that was delivered
+  is "Not acknowledged by <device>", not "Not sent to <device>". Code: `ControlService._late_recall`.
 
 **Settle window** (`settle_s`)
 : A scene group's allowance for crossfades, about its longest fade-out between looks (default 3 s). Looks

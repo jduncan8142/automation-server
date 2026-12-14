@@ -110,6 +110,20 @@ export function spokenDuration(seconds) {
   return [minutes, secs].filter(Boolean).join(' ');
 }
 
+/**
+ * True when a scene group's Re-send button is disabled (mirrors controls.resend_disabled; the admin
+ * dashboard has its own rule). `keys`: the looks this placement shows; `state`: its view of the control.
+ * Re-send recovers a wrong *assumed* look; a confirmed one is never re-pulsed (it would toggle off) unless
+ * the control re-applies looks harmlessly (`reapply`), and a look this placement does not show is never
+ * re-sent from here (the server refuses it). `busy`: a Re-send is waiting for its ack.
+ */
+export function resendDisabled(keys, state, { broken = false, reapply = false, busy = false } = {}) {
+  const up = state?.available !== false && !broken;
+  const shown = state?.other !== true && keys.includes(state?.value);
+  const confirmed = state?.status === 'confirmed' && !reapply;
+  return !up || typeof state?.value !== 'string' || !shown || confirmed || busy;
+}
+
 /** True when an element is on screen (not inside display:none / a hidden tab panel). */
 function isShown(el) {
   if (typeof el.checkVisibility === 'function') return el.checkVisibility();
@@ -505,13 +519,9 @@ export class PanelApp {
     if (entry.kind === 'scene_group') {
       for (const group of this.groups.get(id) ?? []) group.render(s, { broken });
       const busy = this.resending.has(id);
+      const keys = (entry.options ?? []).map((o) => o.key);
       for (const btn of this.doc.querySelectorAll(`[data-resend="${attrValue(id)}"]`)) {
-        // Re-send recovers a wrong *assumed* look; a confirmed one is never re-pulsed (it would toggle off)
-        // unless the control re-applies looks harmlessly, and a look this placement does not show is
-        // never re-sent from here (the server refuses it)
-        const shown = s.other !== true && (entry.options ?? []).some((o) => o.key === s.value);
-        const confirmed = s.status === 'confirmed' && !entry.reapply;
-        btn.disabled = !up || typeof s.value !== 'string' || !shown || confirmed || busy;
+        btn.disabled = resendDisabled(keys, s, { broken, reapply: Boolean(entry.reapply), busy });
         btn.classList.toggle('is-pending', busy);
       }
       return;

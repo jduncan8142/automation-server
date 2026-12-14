@@ -31,6 +31,7 @@ import ipaddress
 import itertools
 import re
 from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -41,6 +42,8 @@ __all__ = [
     "CONTROL_ID_RE",
     "DEVICE_ID_RE",
     "ENV_SECRET_PREFIX",
+    "EVERY_LOOK",
+    "NO_LOOK",
     "OPTION_KEY_RE",
     "RESERVED_SECRET_NAMES",
     "SLUG_RE",
@@ -57,6 +60,7 @@ __all__ = [
     "Device",
     "DeviceId",
     "DisplayLaw",
+    "LookFilter",
     "Option",
     "OptionKey",
     "Panel",
@@ -350,6 +354,46 @@ class Control(_Model):
     def device_ids(self) -> set[str]:
         return {b.device for _, b in self.iter_bindings()}
 
+    def scene_key(self, value: object) -> str | None:
+        """``value`` as an option key of this scene group (a string; not checked against
+        :attr:`options`), or None: another kind of control, or no look (``None`` / not a string)."""
+        return value if self.kind is ControlKind.SCENE_GROUP and isinstance(value, str) else None
+
+
+@dataclass(frozen=True, slots=True)
+class LookFilter:
+    """The looks of a scene group one placement shows and lets panel actors select: its **look
+    filter** (stored as the placement's ``options``; :meth:`Placement.option_filter` builds this).
+    Every look (:attr:`shows_all`), only :attr:`keys`, or — failing closed — none
+    (:attr:`fails_closed`). A runtime value only: never stored, never sent."""
+
+    keys: frozenset[str] | None = None
+    """The option keys shown; None = every look, an empty set = none (fail closed)."""
+
+    @classmethod
+    def only(cls, keys: Iterable[str]) -> LookFilter:
+        """A filter showing exactly ``keys`` (none at all: fail closed)."""
+        return cls(frozenset(keys))
+
+    @property
+    def shows_all(self) -> bool:
+        return self.keys is None
+
+    @property
+    def fails_closed(self) -> bool:
+        """True when it shows and grants no look ("Needs setup"): a filter none of whose keys exists."""
+        return self.keys is not None and not self.keys
+
+    def allows(self, key: str) -> bool:
+        """True when look ``key`` is shown (and may be selected) through this filter."""
+        return self.keys is None or key in self.keys
+
+
+EVERY_LOOK: Final = LookFilter()
+"""The filter of a placement without one (and of actors that reach every look)."""
+NO_LOOK: Final = LookFilter(frozenset())
+"""The fail-closed filter: no look shown or granted."""
+
 
 class Placement(_Model):
     """A control placed on a panel section (architecture §6.1)."""
@@ -385,21 +429,23 @@ class Placement(_Model):
         wanted = set(self.options)
         return tuple(o for o in control.options if o.key in wanted)
 
-    def option_filter(self, control: Control) -> frozenset[str] | None:
-        """The option keys a panel actor may select through this placement; None = every option, an
-        empty set = none (fail closed)."""
+    def option_filter(self, control: Control) -> LookFilter:
+        """The look filter of this placement as a :class:`LookFilter`: the option keys a panel actor
+        sees and may select here (every look when none is set or every look is listed; none when it
+        fails closed)."""
         if self.options is None or control.kind is not ControlKind.SCENE_GROUP:
-            return None
+            return EVERY_LOOK
         shown = self.shown_options(control)
-        return None if shown and len(shown) == len(control.options) else frozenset(o.key for o in shown)
+        return (
+            EVERY_LOOK
+            if shown and len(shown) == len(control.options)
+            else LookFilter.only(o.key for o in shown)
+        )
 
     def needs_looks(self, control: Control) -> bool:
-        """A scene group placement whose filter shows no existing look (fail closed: "Needs setup")."""
-        return (
-            control.kind is ControlKind.SCENE_GROUP
-            and self.options is not None
-            and not self.shown_options(control)
-        )
+        """A scene group placement whose look filter shows no existing look (fail closed: "Needs
+        setup"; :attr:`LookFilter.fails_closed`)."""
+        return self.option_filter(control).fails_closed
 
 
 class Panel(_Model):

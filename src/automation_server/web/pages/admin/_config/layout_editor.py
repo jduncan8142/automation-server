@@ -201,8 +201,8 @@ def _stored_looks(placement: Placement, control: Control | None) -> tuple[str, .
     for a choice instead of quietly showing every look."""
     if control is None or control.kind is not ControlKind.SCENE_GROUP:
         return None
-    filtered = placement.option_filter(control)
-    return None if filtered is None else tuple(o.key for o in control.options if o.key in filtered)
+    looks = placement.option_filter(control)
+    return None if looks.shows_all else tuple(o.key for o in control.options if looks.allows(o.key))
 
 
 def parse_rows(form: FormData, controls: Mapping[str, Control] | None = None) -> LayoutState:

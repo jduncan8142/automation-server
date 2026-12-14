@@ -42,6 +42,19 @@ def _note_el(control: Control, state: ControlState | None, broken: str | None) -
     return P(text, cls=f"lc-note is-{tone}" if tone else "lc-note", title=broken or None)
 
 
+def scene_resend_disabled(state: ControlState | None, *, usable: bool, reapply: bool) -> bool:
+    """True when a scene group's Re-send on the dashboard is disabled (mirrors ``resendDisabled`` in
+    admin.js; the panel's advanced page has its own rule): not usable, nothing to re-send yet, or a
+    confirmed scene, which is never re-pulsed (a toggle would turn it off) unless its drivers re-apply a
+    look harmlessly (``reapply``)."""
+    return (
+        not usable
+        or state is None
+        or state.value is None
+        or (state.status is Status.CONFIRMED and not reapply)
+    )
+
+
 def _resend_button(control: Control, *, disabled: bool) -> Any:
     return Button(
         Icon("refresh-cw"),
@@ -102,11 +115,7 @@ def _scene_item(
         title="Re-send the active scene to the device (only while it is not confirmed)"
         if not reapply
         else "Re-send the active scene to the device (starts it again and stops every other look)",
-        # nothing to re-send yet; a confirmed scene is never re-pulsed (a toggle would turn it off),
-        # unless its drivers re-apply a look harmlessly
-        disabled=disabled
-        or value is None
-        or (state is not None and state.status is Status.CONFIRMED and not reapply),
+        disabled=scene_resend_disabled(state, usable=not disabled, reapply=reapply),
     )
     return Div(
         Div(

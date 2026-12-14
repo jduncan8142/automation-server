@@ -19,20 +19,20 @@ issue                  full text                                        nothing 
 :func:`panel_view` builds the state one panel viewer receives (HTML, panel-model JSON, socket
 snapshot and ``state`` pushes): a live value outside ``shown`` becomes ``value=None`` with
 ``other=True`` (the protocol's "another look" sentinel, ``live.protocol``), and a look note is worded
-for ``shown``. ``shown`` is the option filter of the placement the viewer operates
-(:meth:`~automation_server.core.model.Placement.option_filter`; None = every look, an empty set = a
-fail-closed placement that shows none). Server logic never uses a view: no-op and re-apply decisions
-keep using the real stored value.
+for ``shown``. ``shown`` is the :class:`~automation_server.core.model.LookFilter` of the placement the
+viewer operates (:meth:`~automation_server.core.model.Placement.option_filter`: every look, some, or —
+failing closed — none). Server logic never uses a view: no-op and re-apply decisions keep using the
+real stored value.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import Final
 
-from automation_server.core.model import Control, ControlKind
-from automation_server.core.state import ControlState, LookIssue, LookNote
+from automation_server.core.model import EVERY_LOOK, Control, ControlKind, LookFilter
+from automation_server.core.state import MAX_ERROR_LEN, ControlState, LookIssue, LookNote
 
 __all__ = [
     "ANOTHER_LOOK",
@@ -54,7 +54,6 @@ NOTE_HEADS: Final[dict[LookIssue, tuple[str, str]]] = {
 """Per issue: the sentence naming looks, and the generic one for a viewer that may name none."""
 ANOTHER_LOOK: Final = "another look"
 OTHER_LOOKS: Final = "other looks"
-_MAX_TEXT: Final = 200
 
 
 def look_labels(control: Control, keys: Sequence[str]) -> list[str]:
@@ -64,16 +63,13 @@ def look_labels(control: Control, keys: Sequence[str]) -> list[str]:
     )
 
 
-def note_text(control: Control, note: LookNote, shown: Collection[str] | None = None) -> str:
-    """The message of ``note``: every look named (``shown`` None), or only the looks in ``shown`` and a
-    generic word for the rest (module docstring)."""
+def note_text(control: Control, note: LookNote, shown: LookFilter = EVERY_LOOK) -> str:
+    """The message of ``note``: every look named (the default), or only the looks ``shown`` allows and
+    a generic word for the rest (module docstring)."""
     named_head, generic = NOTE_HEADS[note.issue]
     keys = list(dict.fromkeys(note.keys))
-    if shown is None:
-        visible, hidden = keys, 0
-    else:
-        visible = [k for k in keys if k in shown]
-        hidden = len(keys) - len(visible)
+    visible = [k for k in keys if shown.allows(k)]
+    hidden = len(keys) - len(visible)
     if visible:
         names = look_labels(control, visible)
         if hidden:
@@ -83,17 +79,17 @@ def note_text(control: Control, note: LookNote, shown: Collection[str] | None = 
         text = generic
     if note.extra:
         text = f"{text}. {note.extra}"
-    return text[:_MAX_TEXT]
+    return text[:MAX_ERROR_LEN]
 
 
-def panel_view(control: Control | None, state: ControlState, shown: Collection[str] | None) -> ControlState:
+def panel_view(control: Control | None, state: ControlState, shown: LookFilter) -> ControlState:
     """``state`` as a panel viewer whose placement shows ``shown`` may see it (module docstring); a
     copy when anything changed. The ``note`` stays on the view (``ControlState.mixed`` reads it); it is
     never serialized."""
     if control is None or control.kind is not ControlKind.SCENE_GROUP:
         return state
     value, other, error = state.value, False, state.error
-    if shown is not None and isinstance(value, str) and value not in shown:
+    if isinstance(value, str) and not shown.allows(value):
         value, other = None, True
     if state.note is not None:
         error = note_text(control, state.note, shown)

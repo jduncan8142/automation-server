@@ -42,16 +42,18 @@ command ("sent, not acknowledged"), but the state is never left silently unchang
 not acknowledged" (kept while the recall may still land) and the feedback points are read back. When the
 recall finishes, :meth:`ControlService._late_recall` applies its outcome under the control's lock like a
 deferred event — delivered or started-but-incomplete records the look as if the command had just
-succeeded; a failure clears the note — unless another command for the control ran since.
+succeeded, and writes the audit row the command did not get (same actor and op, warning "Applied after a
+timeout"); a failure clears the note — unless another command for the control ran since.
 
-**Look filter.** A scene group placement's ``options``
-(:meth:`~automation_server.core.model.Placement.option_filter`) limits which looks a panel actor may
+**Look filter.** A scene group placement's ``options`` (its look filter, a
+:class:`~automation_server.core.model.LookFilter` built by
+:meth:`~automation_server.core.model.Placement.option_filter`) limits which looks a panel actor may
 ``select``/``force_select`` through it, and which shown look it may re-send; anything else is refused
 (``forbidden``, "Not available here"). The placement it applies is the
 one the cap comes from (advanced when elevated). The system and users/API callers with
 ``controls.operate`` reach every look. The control's own ``options`` are never filtered: the exclusivity
 group (``_plan``) is still built from every look, so a look selected on the main page stops a hidden one.
-A filter none of whose looks exists fails closed: it grants no look (an empty set, never None). **Per
+A filter none of whose looks exists fails closed: it grants no look (``LookFilter.fails_closed``). **Per
 viewer:** a placement's viewer never learns a hidden look's label or key — ack warnings and result
 states are worded for the actor's placement (:meth:`ControlService._for_access`), and the hub and the
 panel snapshot send each socket :meth:`ControlService.panel_state` (``core.looks``); the audit row and
@@ -80,7 +82,8 @@ command succeeds when **at least one** binding was delivered: the state then ref
 failure was ``DeviceUnavailable``, else ``device_error``) with the state unchanged only when no binding
 was delivered. This reads §7.3 step 4 per binding: leaving the state unchanged after a partial delivery
 would misreport the devices that did change. A partial delivery is not silent: the result is ``ok`` with
-``error`` "Not sent to <devices>", the state carries the same text and the audit row a ``warning``. A
+``error`` "Not sent to <devices>" (for a binding whose send timed out, "Not acknowledged by <devices>":
+it may still have landed), the state carries the same text and the audit row a ``warning``. A
 recall that raises :class:`~automation_server.drivers.base.RecallIncomplete` with ``started`` counts as
 delivered ("sent but incomplete"): the state moves to the new look and the warning reads "Look applied,
 but these could not be stopped: <labels>"; those looks stay *suspects* of the scene group
@@ -94,10 +97,10 @@ already knows the look runs alone (a re-apply that changed nothing pushes nothin
 by <device>" when the look never reported active, and — once the group's **settle window**
 (``settle_s``, about the longest fade-out; opened by the select) has passed too — ERROR "Previous look
 still running: <labels>" (healing to CONFIRMED when they stop). Before that it stays PENDING and the
-settle timer (:meth:`ControlService._settle_expired`) decides. A mix that feedback alone produces (a
-desk crossfade, a restart that finds two looks running) opens the same window (``_hold``): the newest
-look is shown ASSUMED without an error until it passes. Both are service timers, never a wait in a
-driver call.
+end of the settle window (:meth:`ControlService._settle_window_ended`) decides. A mix that feedback alone
+produces (a desk crossfade, a restart that finds two looks running) opens the same window
+(:meth:`~automation_server.core.reconcile.SettleWindows.hold`): the newest look is shown ASSUMED without
+an error until it passes. Both are service timers, never a wait in a driver call.
 **Re-apply.** When every command driver of the selected option sets ``idempotent_recall`` (``qlcplus.ws``,
 ``sim``), a ``select`` of the look already shown is sent again instead of being a no-op, and
 ``force_select``/Re-send are not refused while it is confirmed: starting a running look is harmless and
@@ -156,7 +159,6 @@ import enum
 import logging
 from collections.abc import Callable, Collection, Coroutine, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 import anyio
@@ -167,11 +169,14 @@ from automation_server.core.issues import Issue, Severity
 from automation_server.core.looks import note_text, panel_view
 from automation_server.core.mapping import apply_cap, clamp01, to_device
 from automation_server.core.model import (
+    EVERY_LOOK,
+    NO_LOOK,
     ActorType,
     CommandCode,
     CommandOp,
     Control,
     ControlKind,
+    LookFilter,
     Panel,
     Placement,
     Section,
@@ -183,12 +188,21 @@ from automation_server.core.reconcile import (
     ConfirmTimers,
     ReverseIndex,
     SceneTracker,
+    SettleWindows,
     apply_point_event,
     finite_float,
     scene_status,
     side_by_side,
 )
-from automation_server.core.state import ControlState, LookIssue, LookNote, StateStore, StateValue, Status
+from automation_server.core.state import (
+    MAX_ERROR_LEN,
+    ControlState,
+    LookIssue,
+    LookNote,
+    StateStore,
+    StateValue,
+    Status,
+)
 from automation_server.core.validate import ValidationReport, validate_site
 from automation_server.drivers.base import (
     BindingErrorEvent,
@@ -212,6 +226,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ALREADY_CONFIRMED",
     "ALREADY_ON",
+    "APPLIED_LATE",
     "HIDDEN_OPTION",
     "NOT_ACKNOWLEDGED",
     "RESYNC_COOLDOWN_S",
@@ -234,7 +249,6 @@ NOOP_SELECT: Final = frozenset({Status.PENDING, Status.CONFIRMED, Status.ASSUMED
 KNOWN: Final = frozenset({Status.PENDING, Status.CONFIRMED, Status.ASSUMED})
 """Statuses whose value counts as the control's current known value for "never raise above the cap"."""
 _CAN_CONFIRM: Final = Capability.READ | Capability.SUBSCRIBE
-_MAX_ERROR_LEN: Final = 200
 RESYNC_COOLDOWN_S: Final = 10.0
 """A device is re-read on request (:meth:`ControlService.resync_devices`) at most this often."""
 
@@ -363,13 +377,13 @@ class _Access:
     """Panel actors: apply :func:`~automation_server.core.mapping.apply_cap`."""
     advanced: bool
     """May ``force_select`` / re-send (advanced section, or a user with ``controls.operate``)."""
-    options: frozenset[str] | None = None
-    """Scene groups: the option keys this actor may select (the look filter of the placement it
-    operates, :meth:`~automation_server.core.model.Placement.option_filter`); None = every option."""
+    looks: LookFilter = EVERY_LOOK
+    """Scene groups: the looks this actor may select (the look filter of the placement it operates,
+    :meth:`~automation_server.core.model.Placement.option_filter`)."""
 
     def allows(self, value: object) -> bool:
-        """False for a scene option key outside :attr:`options` (anything else is for ``_parse``)."""
-        return self.options is None or not isinstance(value, str) or value in self.options
+        """False for a scene option key outside :attr:`looks` (anything else is for ``_parse``)."""
+        return not isinstance(value, str) or self.looks.allows(value)
 
 
 class _SendTimeout(TimeoutError):
@@ -409,6 +423,16 @@ class _Checked:
     target: StateValue | _Toggle
 
 
+@dataclass(frozen=True, slots=True)
+class _Sender:
+    """Who sent a command, as its audit row names it (kept for an outcome that arrives late)."""
+
+    actor: Actor
+    op: str
+    previous: StateValue
+    """The control's value when the command was executed."""
+
+
 _TOGGLE: Final = _Toggle.TOGGLE
 
 SendPlan = list[tuple[str, Callable[[], Coroutine[Any, Any, None]]]]
@@ -430,6 +454,8 @@ ALREADY_ON: Final = "That look is already on"
 mixed stage) on a toggle path: a pulse would turn it off, so nothing is sent (``ok``, ``noop``)."""
 NOT_ACKNOWLEDGED: Final = "Sent, not acknowledged"
 """The state's ``error`` while a recall that timed out may still finish (its feedback is read back)."""
+APPLIED_LATE: Final = "Applied after a timeout"
+"""The audit ``warning`` of a recall that timed out and landed later (:meth:`ControlService._late_recall`)."""
 
 
 def _already_confirmed(value: StateValue, state: ControlState) -> CommandResult:
@@ -526,18 +552,17 @@ class ControlService:
         self._wake = asyncio.Event()
         self._index = ReverseIndex()
         self._timers = ConfirmTimers(clock, timeout_s=confirm_timeout_s)
-        self._settle = ConfirmTimers(clock)
-        """Scene groups: when the current settle window (``params.settle_s``) ends (see ``_hold``)."""
-        self._settle_until: dict[str, float] = {}
-        """Scene group → end of its current settle window, kept after it passed until the group settles
-        (CONFIRMED, nothing active, or an error that is not a mixed look): a mix that outlived it is an
-        error at once, never held again."""
+        self._settling = SettleWindows(clock, on_open=self._wake.set)
+        """Scene groups' settle windows (``params.settle_s``)."""
         self._unacked: set[str] = set()
         """Scene groups with a timed-out recall still running: their state says "Sent, not
         acknowledged" (feedback that leaves no other message keeps it) until its outcome arrives."""
-        self._sent: dict[str, int] = {}
-        """Control → how many commands were executed (a late recall outcome applies only if none
-        followed it)."""
+        self._command_serial: dict[str, int] = {}
+        """Control → serial number of the last command executed for it (a late recall outcome applies
+        only if no command followed it)."""
+        self._late_audited: dict[str, int] = {}
+        """Control → command serial whose late recall outcome was already audited (a command fanned
+        out to several devices gets one audit row, however many of its late sends land)."""
         self._scenes = SceneTracker()
         self._binding_errors: dict[tuple[str, str], str] = {}
         self._broken_shown: dict[str, str] = {}
@@ -674,7 +699,7 @@ class ControlService:
     def _reset_runtime(self, control: Control) -> None:
         """A control's kind, bindings or options changed: what we knew about it no longer holds."""
         self._timers.cancel(control.id)
-        self._end_settle(control.id)
+        self._settling.close(control.id)
         self._unacked.discard(control.id)
         self._scenes.forget(control.id)
         self._broken_shown.pop(control.id, None)
@@ -876,7 +901,7 @@ class ControlService:
             return _fail("forbidden", "Re-send needs the advanced page")
         shown = self.store.get(control_id)
         if control.kind is ControlKind.SCENE_GROUP and (
-            access.options == frozenset()  # a fail-closed placement grants nothing at all
+            access.looks.fails_closed  # a fail-closed placement grants nothing at all
             or (shown is not None and not access.allows(shown.value))
         ):
             return _fail("forbidden", HIDDEN_OPTION, shown)
@@ -914,16 +939,10 @@ class ControlService:
                 # a mixed stage on a toggle path: this look runs, another is shown; a pulse turns it off
                 result = CommandResult(ok=True, applied=applied, noop=True, error=ALREADY_ON, state=state)
                 return self._for_access(result, control, access)
-            result = await self._execute(control, applied, origin=actor.origin)
+            sender = _Sender(actor, checked.op.value, state.value)
+            result = await self._execute(control, applied, origin=actor.origin, sender=sender)
             if result.ok:
-                self._audit(
-                    actor,
-                    control,
-                    result.applied,
-                    previous=state.value,
-                    op=checked.op.value,
-                    warning=result.error,  # the full text, whoever sent it
-                )
+                self._audit(sender, control, result.applied, warning=result.error)  # the full text
             return self._for_access(result, control, access)
         finally:
             self._release(control_id, lock)
@@ -948,11 +967,10 @@ class ControlService:
                 return _already_confirmed(value, state)
             if isinstance(value, float):
                 value = self._cap_level(access, control, value, state)
-            result = await self._execute(control, value, origin=actor.origin)
+            sender = _Sender(actor, "resend", state.value)
+            result = await self._execute(control, value, origin=actor.origin, sender=sender)
             if result.ok:
-                self._audit(
-                    actor, control, result.applied, previous=state.value, op="resend", warning=result.error
-                )
+                self._audit(sender, control, result.applied, warning=result.error)
             return self._for_access(result, control, access)
         finally:
             self._release(control_id, lock)
@@ -962,10 +980,10 @@ class ControlService:
         """``result`` as the actor may see it: for a placement that hides looks, the warning is worded
         for the looks it shows and the state is that viewer's view (``core.looks``). The audit row and
         every other surface keep the full text."""
-        if access.options is None or control.kind is not ControlKind.SCENE_GROUP:
+        if access.looks.shows_all or control.kind is not ControlKind.SCENE_GROUP:
             return result
-        error = note_text(control, result.note, access.options) if result.note is not None else result.error
-        state = panel_view(control, result.state, access.options) if result.state is not None else None
+        error = note_text(control, result.note, access.looks) if result.note is not None else result.error
+        state = panel_view(control, result.state, access.looks) if result.state is not None else None
         return replace(result, error=error, state=state)
 
     def _confirmed_scene(self, control: Control, state: ControlState, value: StateValue) -> bool:
@@ -975,7 +993,7 @@ class ControlService:
         often pulses to toggle buttons (QLC+ Solo Frames), so a second pulse turns the look **off**;
         Re-send exists to recover a wrong *assumed* state (architecture §7.3), never one the device
         reports."""
-        if control.kind is not ControlKind.SCENE_GROUP or not isinstance(value, str) or state.value != value:
+        if control.scene_key(value) is None or state.value != value:
             return False
         running = state.status is Status.CONFIRMED or (
             state.status is not Status.PENDING and self._scenes.is_active(control.id, value)
@@ -988,13 +1006,14 @@ class ControlService:
         re-apply it: a second pulse to its toggle button would turn it **off**, so it is not sent. Not
         while a select is PENDING: the server just switched away from that look (its button is off; it
         only fades out), so selecting it again is a real change."""
-        if control.kind is not ControlKind.SCENE_GROUP or not isinstance(value, str) or state.value == value:
+        key = control.scene_key(value)
+        if key is None or state.value == key:
             return False
         if state.status is Status.PENDING:
             return False
-        if not self._scenes.is_active(control.id, value) or not self._feedback_up(control, value):
+        if not self._scenes.is_active(control.id, key) or not self._feedback_up(control, key):
             return False
-        return not self.reapplies(control, value)
+        return not self.reapplies(control, key)
 
     def _repeat_select(self, control: Control, state: ControlState, value: StateValue) -> bool:
         """A ``select`` that would only repeat the shown option (a no-op), unless it can re-apply."""
@@ -1012,9 +1031,8 @@ class ControlService:
     def reapplies(self, control: Control, value: StateValue) -> bool:
         """True when sending scene option ``value`` again is harmless: every command binding of it that
         has a driver uses one with ``idempotent_recall`` (and there is at least one)."""
-        if control.kind is not ControlKind.SCENE_GROUP or not isinstance(value, str):
-            return False
-        option = control.option(value)
+        key = control.scene_key(value)
+        option = control.option(key) if key is not None else None
         if option is None:
             return False
         drivers = [d for b in option.bindings if b.sends and (d := self.devices.get(b.device)) is not None]
@@ -1065,16 +1083,16 @@ class ControlService:
             for d in self._site.devices
         }
 
-    def viewer_options(self, panel_slug: str, control_id: str, *, advanced: bool) -> frozenset[str] | None:
-        """The looks a panel viewer's placement shows for a scene group (the filter of the placement its
-        commands go through: advanced when ``advanced`` — an advanced-page socket that is elevated now —
-        and the control is placed there, else main); None = every look, an empty set = none (a
-        fail-closed placement, or a control this panel does not place)."""
+    def viewer_options(self, panel_slug: str, control_id: str, *, advanced: bool) -> LookFilter:
+        """The looks a panel viewer's placement shows for a scene group: the look filter of the
+        placement its commands go through (advanced when ``advanced`` — an advanced-page socket that is
+        elevated now — and the control is placed there, else main). No look at all (``NO_LOOK``) for a
+        fail-closed placement, or a control this panel does not place."""
         control = self._controls.get(control_id)
         if control is None:
-            return frozenset()
+            return NO_LOOK
         access = self._panel_access(panel_slug, control, elevated=advanced)
-        return access.options if access is not None else frozenset()
+        return access.looks if access is not None else NO_LOOK
 
     def panel_state(
         self, panel_slug: str, control_id: str, state: ControlState, *, advanced: bool
@@ -1085,9 +1103,6 @@ class ControlService:
         if control is None or control.kind is not ControlKind.SCENE_GROUP:
             return state
         return panel_view(control, state, self.viewer_options(panel_slug, control_id, advanced=advanced))
-
-    def _viewed(self, control_id: str, state: ControlState, panel_slug: str, advanced: bool) -> ControlState:
-        return self.panel_state(panel_slug, control_id, state, advanced=advanced)
 
     def visible_controls(self, panel_slug: str, *, elevated: bool) -> set[str]:
         """Control ids a panel actor may see/operate: main placements, plus advanced when elevated."""
@@ -1138,12 +1153,12 @@ class ControlService:
         if placement is None:
             return None
         cap = control.params.hard_max
-        options: frozenset[str] | None = None
+        looks = EVERY_LOOK
         if placement.control == control.id:  # not through a mute pairing
             if placement.max_level is not None:
                 cap = min(cap, placement.max_level)
-            options = placement.option_filter(control)
-        return _Access(cap, capped=True, advanced=advanced, options=options)
+            looks = placement.option_filter(control)
+        return _Access(cap, capped=True, advanced=advanced, looks=looks)
 
     @staticmethod
     def _cap_level(access: _Access, control: Control, value: float, state: ControlState) -> float:
@@ -1213,16 +1228,9 @@ class ControlService:
         acquire.cancel()
         return False
 
-    def _audit(
-        self,
-        actor: Actor,
-        control: Control,
-        value: StateValue,
-        *,
-        previous: Any,
-        op: str,
-        warning: str | None = None,
-    ) -> None:
+    def _audit(self, sender: _Sender, control: Control, value: StateValue, *, warning: str | None) -> None:
+        """The ``control_command`` audit row of a command that was sent (``warning``: not completely)."""
+        actor = sender.actor
         try:
             self.audit.record_command(
                 actor_type=actor.audit_type,
@@ -1230,8 +1238,8 @@ class ControlService:
                 control_id=control.id,
                 value=value,
                 ip=actor.ip,
-                previous=previous,
-                op=op,
+                previous=sender.previous,
+                op=sender.op,
                 conn=actor.conn_id,
                 holder=actor.holder,
                 panel=actor.panel_slug if actor.kind is ActorKind.USER else None,  # a user at a panel
@@ -1241,8 +1249,11 @@ class ControlService:
             log.exception("audit of %s failed", control.id)
 
     # ------------------------------------------------------------------ sending
-    async def _execute(self, control: Control, value: StateValue, *, origin: str) -> CommandResult:
-        """Steps 4-6: send, then optimistic state and the confirm timer. Caller holds the lock."""
+    async def _execute(
+        self, control: Control, value: StateValue, *, origin: str, sender: _Sender | None = None
+    ) -> CommandResult:
+        """Steps 4-6: send, then optimistic state and the confirm timer. Caller holds the lock and
+        audits the result; ``sender`` is kept to audit a recall outcome that arrives late."""
         if isinstance(value, float):  # hard_max is an absolute cap, whoever (or whatever) sends
             value = min(clamp01(value), control.params.hard_max)
         plan = self._plan(control, value)
@@ -1250,7 +1261,7 @@ class ControlService:
             return _fail("unavailable", f"{control.label} offline", self.store.get(control.id))
         self._inflight.add(control.id)
         try:
-            self._sent[control.id] = self._sent.get(control.id, 0) + 1
+            self._command_serial[control.id] = self._command_serial.get(control.id, 0) + 1
             outcomes = await self._send(plan)
             delivered: list[str] = []
             unstopped: list[tuple[str, str]] = []
@@ -1269,13 +1280,15 @@ class ControlService:
                     log.warning("%s: send to %s failed: %s", control.id, device_id, exc)
                 late = [(d, exc.task) for d, exc in failures if isinstance(exc, _SendTimeout)]
                 if late and control.kind is ControlKind.SCENE_GROUP:
-                    return self._not_acknowledged(control, value, late, origin=origin)
+                    return self._not_acknowledged(control, value, late, origin=origin, sender=sender)
                 if all(isinstance(exc, DeviceUnavailable) for _, exc in failures):
                     return _fail("unavailable", f"{control.label} offline", self.store.get(control.id))
                 return _fail("device_error", f"{control.label}: device error", self.store.get(control.id))
             for device_id, exc in failures:
                 log.warning("%s: send to %s failed (others succeeded): %s", control.id, device_id, exc)
-            return self._record_sent(control, value, origin, unstopped, [d for d, _ in failures])
+            failed = [d for d, exc in failures if not isinstance(exc, _SendTimeout)]
+            unacked = [d for d, exc in failures if isinstance(exc, _SendTimeout)]  # may still land
+            return self._record_sent(control, value, origin, unstopped, failed, unacked)
         finally:
             self._inflight.discard(control.id)
             self._flush_deferred()
@@ -1287,10 +1300,12 @@ class ControlService:
         origin: str,
         unstopped: Sequence[tuple[str, str]],
         failed: Sequence[str],
+        unacked: Sequence[str] = (),
     ) -> CommandResult:
         """Steps 5-6 for a command that was delivered (maybe not completely): optimistic state with the
-        warning, scene activity, the confirm timer (and a scene group's settle window)."""
-        warning, note = self._send_warning(control, unstopped, failed)
+        warning, scene activity, the confirm timer (and a scene group's settle window). ``failed``:
+        devices the send failed on; ``unacked``: devices whose send timed out (it may still land)."""
+        warning, note = self._send_warning(control, unstopped, failed, unacked)
         self._unacked.discard(control.id)
         current = self._controls.get(control.id)
         if current is None or _shape(current) != _shape(control):
@@ -1299,10 +1314,10 @@ class ControlService:
             return CommandResult(
                 ok=True, applied=value, error=warning, state=self.store.get(control.id), note=note
             )
-        if control.kind is ControlKind.SCENE_GROUP and isinstance(value, str):
-            suspects = self._suspects(control, value, unstopped, failed)
-            self._scenes.command(control.id, value, suspects)
-            self._open_settle(control)
+        if (key := control.scene_key(value)) is not None:
+            suspects = self._suspects(control, key, unstopped, [*failed, *unacked])
+            self._scenes.command(control.id, key, suspects)
+            self._settling.open(control)
         status = Status.PENDING if self._can_confirm(control, value) else Status.ASSUMED
         new = self.store.apply(
             control.id, value=value, status=status, origin=origin, error=warning, note=note, force=True
@@ -1314,7 +1329,7 @@ class ControlService:
         else:
             self._timers.cancel(control.id)
             if control.kind is ControlKind.SCENE_GROUP:
-                self._end_settle(control.id)  # nothing will confirm it: no window to wait for
+                self._settling.close(control.id)  # nothing will confirm it: no window to wait for
         self._last_commanded[control.id] = value
         self._remember(control, value)
         return CommandResult(ok=True, applied=value, error=warning, state=new, note=note)
@@ -1326,6 +1341,7 @@ class ControlService:
         late: Sequence[tuple[str, asyncio.Task[BaseException | None]]],
         *,
         origin: str,
+        sender: _Sender | None,
     ) -> CommandResult:
         """A scene recall that timed out may still finish (it is never cancelled half-way): the state
         says "Sent, not acknowledged" (its value unchanged), the feedback points are read back, and
@@ -1336,10 +1352,11 @@ class ControlService:
         points = self._index.feedback_points(control)
         if points:
             self._spawn(self._read_points(points), name=f"read:{control.id}")
-        sent = self._sent.get(control.id, 0)
+        serial = self._command_serial.get(control.id, 0)
         for device_id, task in late:
             self._spawn(
-                self._late_recall(control, value, device_id, task, sent, origin), name=f"late:{control.id}"
+                self._late_recall(control, value, device_id, task, serial, origin, sender),
+                name=f"late:{control.id}",
             )
         return _fail(
             "device_error", f"{control.label}: {NOT_ACKNOWLEDGED.lower()}", self.store.get(control.id)
@@ -1351,18 +1368,22 @@ class ControlService:
         value: StateValue,
         device_id: str,
         task: asyncio.Task[BaseException | None],
-        sent: int,
+        serial: int,
         origin: str,
+        sender: _Sender | None,
     ) -> None:
         """The outcome of a recall that timed out, once it finished, applied under the control's lock
         like a deferred event: delivered (or started but incomplete) moves the state to the look as if
-        the command had just succeeded; anything else clears "Sent, not acknowledged". Skipped when
-        another command for the control ran since, or the control changed."""
+        the command had just succeeded and writes the audit row the command did not get (``sender``,
+        warning :data:`APPLIED_LATE`); anything else clears "Sent, not acknowledged". Skipped when
+        another command for the control ran since (``serial`` is no longer its last), or the control
+        changed."""
         outcome = await asyncio.shield(task)
         async with self._lock(control.id):
             current = self._controls.get(control.id)
-            if current is None or _shape(current) != _shape(control) or self._sent.get(control.id, 0) != sent:
-                if self._sent.get(control.id, 0) == sent:  # the control changed: nothing is owed to it
+            latest = self._command_serial.get(control.id, 0) == serial
+            if current is None or _shape(current) != _shape(control) or not latest:
+                if latest:  # the control changed: nothing is owed to it
                     self._unacked.discard(control.id)
                 log.info(
                     "%s: late recall outcome on %s ignored (superseded): %s", control.id, device_id, outcome
@@ -1371,7 +1392,11 @@ class ControlService:
             if outcome is None or (isinstance(outcome, RecallIncomplete) and outcome.started):
                 log.warning("%s: the recall on %s finished after its timeout", control.id, device_id)
                 unstopped = outcome.unstopped if isinstance(outcome, RecallIncomplete) else ()
-                self._record_sent(control, value, origin, [(device_id, a) for a in unstopped], [])
+                result = self._record_sent(control, value, origin, [(device_id, a) for a in unstopped], [])
+                if sender is not None and self._late_audited.get(control.id) != serial:
+                    self._late_audited[control.id] = serial
+                    warning = f"{APPLIED_LATE}. {result.error}" if result.error else APPLIED_LATE
+                    self._audit(sender, control, value, warning=warning)
                 self._flush_deferred()
                 return
             log.warning("%s: the recall on %s failed after its timeout: %s", control.id, device_id, outcome)
@@ -1382,19 +1407,21 @@ class ControlService:
                 self._publish(control.id)
 
     def _send_warning(
-        self, control: Control, unstopped: Sequence[tuple[str, str]], failed: Sequence[str]
+        self,
+        control: Control,
+        unstopped: Sequence[tuple[str, str]],
+        failed: Sequence[str],
+        unacked: Sequence[str] = (),
     ) -> tuple[str | None, LookNote | None]:
         """The warning of a command that was delivered, but not completely (None when it was), and its
-        structured form when it names looks (``core.looks`` words it per viewer)."""
-        extra: str | None = None
-        if failed:
-            names = [
-                d.name if (d := self._site.device(device_id)) is not None else device_id
-                for device_id in failed
-            ]
-            extra = f"Not sent to {', '.join(dict.fromkeys(names))}"
+        structured form when it names looks (``core.looks`` words it per viewer). A device whose send
+        timed out is "not acknowledged", never "not sent": the send may have landed."""
+        parts = [f"Not sent to {self._device_names(failed)}"] if failed else []
+        if unacked:
+            parts.append(f"Not acknowledged by {self._device_names(unacked)}")
+        extra = ". ".join(parts) or None
         if not unstopped:
-            return (extra[:_MAX_ERROR_LEN] if extra else None), None
+            return (extra[:MAX_ERROR_LEN] if extra else None), None
         keys: list[str] = []
         for device_id, address in unstopped:
             option = next(
@@ -1408,6 +1435,14 @@ class ControlService:
             keys.append(option.key if option is not None else address)  # never named on a filtered panel
         note = LookNote(LookIssue.UNSTOPPED, tuple(dict.fromkeys(keys)), extra)
         return note_text(control, note), note
+
+    def _device_names(self, device_ids: Sequence[str]) -> str:
+        """``"Audio console, Lighting"``: the devices' names (their ids when unknown), without repeats."""
+        names = (
+            d.name if (d := self._site.device(device_id)) is not None else device_id
+            for device_id in device_ids
+        )
+        return ", ".join(dict.fromkeys(names))
 
     @staticmethod
     def _suspects(
@@ -1486,8 +1521,7 @@ class ControlService:
 
     def _can_confirm(self, control: Control, value: StateValue) -> bool:
         """True when the primary feedback point of what was commanded can report back."""
-        key = value if control.kind is ControlKind.SCENE_GROUP and isinstance(value, str) else None
-        binding = self._index.primary(control.id, key)
+        binding = self._index.primary(control.id, control.scene_key(value))
         if binding is None:
             return False
         driver = self.devices.get(binding.device)
@@ -1503,8 +1537,7 @@ class ControlService:
         return (binding.device, binding.address) not in self._binding_errors
 
     def _confirm_device(self, control: Control, value: StateValue) -> str:
-        key = value if control.kind is ControlKind.SCENE_GROUP and isinstance(value, str) else None
-        binding = self._index.primary(control.id, key)
+        binding = self._index.primary(control.id, control.scene_key(value))
         if binding is None:
             return "the device"
         device = self._site.device(binding.device)
@@ -1549,11 +1582,17 @@ class ControlService:
                 if (state := self.store.get(ref.control_id)) is not None and state.status is Status.PENDING
             )
         for control_id, state in apply_point_event(
-            self.store, self._index, event, site=self._site, scenes=self._scenes, skip=skip, hold=self._hold
+            self.store,
+            self._index,
+            event,
+            site=self._site,
+            scenes=self._scenes,
+            skip=skip,
+            hold=self._settling.hold,
         ):
             if state.status is Status.CONFIRMED:
                 self._timers.cancel(control_id)
-            self._settled(control_id, state)
+            self._settling.close_if_settled(control_id, state)
             if control_id in self._unacked and state.error is None:
                 self.store.apply(control_id, error=NOT_ACKNOWLEDGED)  # the late recall may still land
             self._publish(control_id)
@@ -1591,7 +1630,7 @@ class ControlService:
         if event.error:
             if not affected:
                 return
-            self._binding_errors[key] = event.error[:_MAX_ERROR_LEN]
+            self._binding_errors[key] = event.error[:MAX_ERROR_LEN]
         elif self._binding_errors.pop(key, None) is None:
             return
         self._refresh_controls(affected)
@@ -1698,105 +1737,65 @@ class ControlService:
         """Confirm timer expiry. A scene group whose look reports active settles from what is known:
         CONFIRMED when it runs alone, else the mixed ERROR ("Previous look still running: …"; it heals
         when they stop) — but while its settle window is open the select stays PENDING (the others may
-        still be fading out; :meth:`_settle_expired` decides). Anything else is ERROR "Not confirmed by
-        <device>". Unless confirmed (or still settling), the feedback points are read back."""
+        still be fading out; :meth:`_settle_window_ended` decides). Anything else is ERROR "Not confirmed
+        by <device>". Unless confirmed (or still settling), the feedback points are read back."""
         control = self._controls.get(control_id)
         state = self.store.get(control_id)
         if control is None or state is None or state.status is not Status.PENDING:
             return
         value = state.value
+        key = control.scene_key(value)
         note: LookNote | None = None
-        if (
-            control.kind is ControlKind.SCENE_GROUP
-            and isinstance(value, str)
-            and self._scenes.is_active(control_id, value)
-        ):
-            status, note = scene_status(self._scenes, control, value)
-            if status is Status.ERROR and side_by_side(note) and control_id in self._settle:
+        if key is not None and self._scenes.is_active(control_id, key):
+            status, note = scene_status(self._scenes, control, key)
+            if status is Status.ERROR and side_by_side(note) and self._settling.is_open(control_id):
                 return  # the target runs; the previous look may still be fading out
             error = note_text(control, note) if note is not None else None
         else:
             status, error = Status.ERROR, f"Not confirmed by {self._confirm_device(control, value)}"
-        self._settle_scene(control, status, error, note)
+        self._apply_window_outcome(control, status, error, note)
 
-    def _settle_scene(
+    def _apply_window_outcome(
         self, control: Control, status: Status, error: str | None, note: LookNote | None
     ) -> None:
         """Apply what a confirm (or settle) window ended with; read the feedback back unless confirmed."""
         new = self.store.apply(control.id, status=status, error=error, note=note)
         if new is not None:
-            self._settled(control.id, new)
+            self._settling.close_if_settled(control.id, new)
             self._publish(control.id)
         if status is Status.CONFIRMED:
-            self._end_settle(control.id)
+            self._settling.close(control.id)
             return
         points = self._index.feedback_points(control)
         if points:
             self._spawn(self._read_points(points), name=f"read:{control.id}")
 
     # ------------------------------------------------------------------ settle windows (scene groups)
-    def _open_settle(self, control: Control) -> None:
-        """A look was sent: looks still running next to it are a crossfade for ``settle_s``."""
-        settle_s = control.params.settle_s
-        if settle_s <= 0:
-            self._end_settle(control.id)
-            return
-        self._settle_until[control.id] = self.clock.monotonic() + settle_s
-        self._settle.arm(control.id, settle_s)
-        self._wake.set()
-
-    def _end_settle(self, control_id: str) -> None:
-        self._settle_until.pop(control_id, None)
-        self._settle.cancel(control_id)
-
-    def _hold(self, control: Control) -> bool:
-        """``core.reconcile``'s hold: True while a mix of looks that feedback alone produced (a desk
-        crossfade, a restart that found two running) must not be an error yet. The first mix opens the
-        group's settle window; once it passed, a mix is an error at once until the group settles."""
-        if control.params.settle_s <= 0:
-            return False
-        until = self._settle_until.get(control.id)
-        if until is None:
-            self._open_settle(control)
-            return True
-        return self.clock.monotonic() < until - DUE_TOLERANCE_S
-
-    def _settled(self, control_id: str, state: ControlState) -> None:
-        """Close a scene group's settle window once it settled: CONFIRMED, nothing active, or an error
-        that is not about mixed looks ("Not confirmed")."""
-        if control_id not in self._settle_until:
-            return
-        if (
-            state.status is Status.CONFIRMED
-            or state.value is None
-            or (state.status is Status.ERROR and state.note is None)
-        ):
-            self._end_settle(control_id)
-
-    def _settle_expired(self, control_id: str) -> None:
-        """A settle window ended: a select still PENDING whose confirm window already ended, or a look
-        held ASSUMED during a crossfade, is settled from what is known now (the mixed ERROR, or
-        CONFIRMED when the look runs alone)."""
+    def _settle_window_ended(self, control_id: str) -> None:
+        """A settle window (:class:`~automation_server.core.reconcile.SettleWindows`) ended: a select
+        still PENDING whose confirm window already ended, or a look held ASSUMED during a crossfade, is
+        settled from what is known now (the mixed ERROR, or CONFIRMED when the look runs alone)."""
         control = self._controls.get(control_id)
         state = self.store.get(control_id)
         if control is None or state is None or control.kind is not ControlKind.SCENE_GROUP:
             return
-        value = state.value
-        if not isinstance(value, str) or not self._scenes.is_active(control_id, value):
+        value = control.scene_key(state.value)
+        if value is None or not self._scenes.is_active(control_id, value):
             if state.status is not Status.PENDING:
-                self._end_settle(control_id)
+                self._settling.close(control_id)
             return  # a PENDING one is settled by its confirm window ("Not confirmed")
         if state.status is Status.PENDING:
             if control_id in self._timers:
                 return  # the confirm window decides (the settle window has passed by then)
         elif state.status is not Status.ASSUMED:
             if not state.mixed:
-                self._end_settle(control_id)  # settled otherwise (e.g. broken): keep no stale window
+                self._settling.close(control_id)  # settled otherwise (e.g. broken): keep no stale window
             return
         status, note = scene_status(self._scenes, control, value)
         if state.status is Status.ASSUMED and status is not Status.ERROR:
             return  # held, and alone now: its own report already settles it
-        self._settle_scene(control, status, note_text(control, note) if note is not None else None, note)
+        error = note_text(control, note) if note is not None else None
+        self._apply_window_outcome(control, status, error, note)
 
     # ------------------------------------------------------------------ derived state
     def _refresh_health(self, device_id: str) -> None:
@@ -1824,7 +1823,7 @@ class ControlService:
             return  # start-up: nothing happened yet
         text = f"device {device_id}: {old} -> {new}"
         if health.detail:
-            text += f" ({health.detail[:_MAX_ERROR_LEN]})"
+            text += f" ({health.detail[:MAX_ERROR_LEN]})"
         level = logging.WARNING if health.status in _BAD_HEALTH else logging.INFO
         log.log(level, "%s", text)
         first_contact = (
@@ -1946,14 +1945,14 @@ class ControlService:
             return
         keep = list(self._controls)
         self._timers.retain(keep)
-        self._settle.retain(keep)
+        self._settling.retain(keep)
         self._scenes.retain(keep)
         for control_id in removed:
             self._unacked.discard(control_id)
             for table in (
                 self._broken_shown,
-                self._settle_until,
-                self._sent,
+                self._command_serial,
+                self._late_audited,
                 self._last_commanded,
                 self._memory_dirty,
                 self._memory_due,
@@ -2006,7 +2005,10 @@ class ControlService:
         control = self._controls.get(control_id)
         view: PanelView | None = None
         if control is not None and control.kind is ControlKind.SCENE_GROUP:
-            view = partial(self._viewed, control_id, state)
+
+            def view(slug: str, advanced: bool) -> ControlState:
+                return self.panel_state(slug, control_id, state, advanced=advanced)
+
         try:
             self.publisher.publish_state(
                 control_id, state, broken=control_id in self._broken_shown, view=view
@@ -2041,8 +2043,8 @@ class ControlService:
     def _service_due(self) -> None:
         for control_id in self._timers.expired():
             self._expire(control_id)
-        for control_id in self._settle.expired():
-            self._settle_expired(control_id)
+        for control_id in self._settling.expired():
+            self._settle_window_ended(control_id)
         now = self.clock.monotonic()
         for control_id, due in list(self._publish_due.items()):
             if due <= now + DUE_TOLERANCE_S:
@@ -2060,7 +2062,7 @@ class ControlService:
         deadlines = list(self._publish_due.values())
         if (timer := self._timers.next_deadline()) is not None:
             deadlines.append(timer)
-        if (settle := self._settle.next_deadline()) is not None:
+        if (settle := self._settling.next_deadline()) is not None:
             deadlines.append(settle)
         deadlines.extend(self._memory_due[c] for c in self._memory_dirty if c in self._memory_due)
         return min(deadlines, default=None)

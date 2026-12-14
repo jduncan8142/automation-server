@@ -729,7 +729,7 @@ async def test_a_stale_look_filter_fails_closed(make_harness: HarnessFactory) ->
     for key in ("full", "half", "off", "gone"):
         refused = await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, key)
         assert refused.code == "forbidden" and refused.error == HIDDEN_OPTION, key
-    assert h.svc.viewer_options("main", LIGHTS, advanced=False) == frozenset()
+    assert h.svc.viewer_options("main", LIGHTS, advanced=False).fails_closed
     assert sent(h.sim("lights")) == []
     # an elevated actor whose *advanced* placement fails closed cannot re-send through it either
     adv = with_panel(
@@ -745,11 +745,11 @@ async def test_a_stale_look_filter_fails_closed(make_harness: HarnessFactory) ->
     assert forced.code == "forbidden"
     # the advanced placement (no filter) and admins still reach every look
     assert (await h.svc.command(panel_actor(elevated=True), LIGHTS, CommandOp.SELECT, "half")).ok
-    assert h.svc.viewer_options("main", LIGHTS, advanced=True) is None
+    assert h.svc.viewer_options("main", LIGHTS, advanced=True).shows_all
 
 
 async def test_a_partly_stale_look_filter_keeps_working_with_the_rest(make_harness: HarnessFactory) -> None:
     h = await make_harness(filtered_site("gone", "off"))
-    assert h.svc.viewer_options("main", LIGHTS, advanced=False) == frozenset({"off"})
+    assert h.svc.viewer_options("main", LIGHTS, advanced=False).keys == frozenset({"off"})
     assert (await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, "off")).ok
     assert (await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, "full")).code == "forbidden"

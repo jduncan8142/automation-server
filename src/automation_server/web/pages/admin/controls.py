@@ -128,8 +128,10 @@ def _placements(site: SiteConfig, control_id: str) -> list[tuple[str, str, str]]
 
 def _stale_look_panels(site: SiteConfig, old: Control | None, new: Control) -> list[str]:
     """Names of the panels whose look filter (a placement's ``options``) of this control lists an option
-    key the save renames or removes. The save goes ahead (the placement ignores the missing key, or
-    shows every look when none is left); the admin is told to update those layouts."""
+    key the save renames or removes. The save goes ahead: the placement ignores the missing key, and a
+    filter with no known look left fails closed (it shows none and that page says "Needs setup",
+    :meth:`~automation_server.core.model.Placement.option_filter`); the admin is told to update those
+    layouts."""
     if old is None:
         return []
     gone = {o.key for o in old.options} - {o.key for o in new.options}

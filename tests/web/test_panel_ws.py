@@ -561,7 +561,7 @@ def test_a_hidden_look_never_reaches_a_main_socket(make_settings: Callable[..., 
         params = control.params.model_copy(update={"settle_s": 0.0})
         svc.repo.upsert_control(control.model_copy(update={"params": params}))
         _hide_from_main(client, "full", "off")
-        assert svc.controls.viewer_options("main", "room.lights", advanced=False) == {"full", "off"}
+        assert svc.controls.viewer_options("main", "room.lights", advanced=False).keys == {"full", "off"}
         pair(client)
         frames: list[dict[str, Any]] = []
         with client.websocket_connect("/ws/panel/main") as ws:

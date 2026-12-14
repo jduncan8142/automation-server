@@ -9,12 +9,15 @@ from pydantic import ValidationError
 
 from automation_server.core.issues import Severity
 from automation_server.core.model import (
+    EVERY_LOOK,
+    NO_LOOK,
     Binding,
     BindingRole,
     Control,
     ControlKind,
     ControlParams,
     Device,
+    LookFilter,
     Panel,
     Placement,
     Section,
@@ -196,19 +199,28 @@ def test_placement_look_filter() -> None:
     lights = site.control("gym.lights")
     assert lights is not None
     assert Placement(control="gym.lights", options=("off", "full", "off")).options == ("off", "full")
-    assert Placement(control="gym.lights").option_filter(lights) is None
+    assert Placement(control="gym.lights").option_filter(lights) == EVERY_LOOK
     only_off = Placement(control="gym.lights", options=("off", "ghost"))
     assert [o.key for o in only_off.shown_options(lights)] == ["off"]
-    assert only_off.option_filter(lights) == frozenset({"off"})
+    assert only_off.option_filter(lights) == LookFilter.only({"off"})
     both = Placement(control="gym.lights", options=("off", "full"))
     assert [o.key for o in both.shown_options(lights)] == ["full", "off"]  # the control's order
-    assert both.option_filter(lights) is None  # every look shown = no restriction
+    assert both.option_filter(lights).shows_all  # every look shown = no restriction
     stale = Placement(control="gym.lights", options=("ghost",))
-    assert stale.shown_options(lights) == () and stale.option_filter(lights) == frozenset()
+    assert stale.shown_options(lights) == () and stale.option_filter(lights) == NO_LOOK
     assert stale.needs_looks(lights)
     empty = Placement(control="gym.lights", options=())
-    assert empty.shown_options(lights) == () and empty.option_filter(lights) == frozenset()
+    assert empty.shown_options(lights) == () and empty.option_filter(lights).fails_closed
     assert not only_off.needs_looks(lights) and not Placement(control="gym.lights").needs_looks(lights)
+
+
+def test_scene_key_is_a_scene_groups_string_value() -> None:
+    site = SiteConfig.model_validate(site_data())
+    lights, volume = site.control("gym.lights"), site.control("gym.volume")
+    assert lights is not None and volume is not None
+    assert lights.scene_key("full") == "full" and lights.scene_key("not-an-option") == "not-an-option"
+    assert lights.scene_key(None) is None and lights.scene_key(0.5) is None
+    assert volume.scene_key("full") is None  # not a scene group
 
 
 def test_placement_look_filter_issues_are_warnings_for_the_panel() -> None:

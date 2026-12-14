@@ -224,7 +224,7 @@ def test_a_placement_look_filter_round_trips(seeded: Repo, caplog: pytest.LogCap
         assert placement is not None and placement.options == (), bad
         control = seeded.load_site().control("gym.lights")
         assert control is not None
-        assert placement.shown_options(control) == () and placement.option_filter(control) == frozenset()
+        assert placement.shown_options(control) == () and placement.option_filter(control).fails_closed
         assert "malformed look filter" in caplog.text, bad
 
 

@@ -78,7 +78,7 @@ import itertools
 import logging
 import re
 from collections import Counter, deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Final
 from urllib.parse import urlsplit
@@ -340,11 +340,10 @@ class QlcWsDriver(BaseDriver):
         super().command_points(points)
         bound = set(points)
         for owed in list(self._owed):
-            members = tuple(m for m in owed.members if m in bound)
-            if owed.target not in bound or not members:
+            if owed.target not in bound:
                 self._drop_owed(owed, "its looks are no longer bound")
-            elif members != owed.members:
-                self._owed[self._owed.index(owed)] = replace(owed, members=members)
+            else:
+                self._narrow_owed(owed, bound.__contains__, why="its looks are no longer bound")
         if self._ws is not None and self._catalog_loaded:
             self._resolve_watched()
 
@@ -634,11 +633,19 @@ class QlcWsDriver(BaseDriver):
         """A recall went out for ``covered`` (its target and group): it started or stops those
         addresses itself, so no owed stop for them may follow it."""
         for owed in list(self._owed):
-            members = tuple(m for m in owed.members if m not in covered)
-            if not members:
+            self._narrow_owed(owed, lambda member: member not in covered)
+
+    def _narrow_owed(self, owed: _Owed, keep: Callable[[str], bool], *, why: str | None = None) -> None:
+        """Keep only the members of ``owed`` that ``keep`` accepts; an owed stop left with none is
+        dropped (logged with ``why`` when given, else silently: nothing is owed any more)."""
+        members = tuple(m for m in owed.members if keep(m))
+        if not members:
+            if why is not None:
+                self._drop_owed(owed, why)
+            else:
                 self._owed.remove(owed)
-            elif members != owed.members:
-                self._owed[self._owed.index(owed)] = replace(owed, members=members)
+        elif members != owed.members:
+            self._owed[self._owed.index(owed)] = replace(owed, members=members)
 
     def _drop_owed(self, owed: _Owed, why: str) -> None:
         if owed in self._owed:
@@ -686,11 +693,7 @@ class QlcWsDriver(BaseDriver):
                     sent += 1
                 latest = self._current_owed(owed)
                 if latest is not None:
-                    rest = tuple(m for m in latest.members if m != member)
-                    if rest:
-                        self._owed[self._owed.index(latest)] = replace(latest, members=rest)
-                    else:
-                        self._owed.remove(latest)
+                    self._narrow_owed(latest, lambda other, done=member: other != done)
             log.info("%s: sent %d owed stop(s) for %s after reconnecting", self.device_id, sent, owed.target)
 
     async def _fetch_catalog(self, count: int | None) -> tuple[dict[int, str] | None, int, str | None]:

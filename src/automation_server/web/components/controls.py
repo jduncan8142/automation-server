@@ -59,6 +59,7 @@ from automation_server.core.model import (
     ControlKind,
     Device,
     DisplayLaw,
+    LookFilter,
     Option,
     Panel,
     Placement,
@@ -67,7 +68,7 @@ from automation_server.core.model import (
 from automation_server.core.model import (
     Section as PanelSection,
 )
-from automation_server.core.state import ControlState, Status
+from automation_server.core.state import LIVE_STATUSES, ControlState, Status
 from automation_server.drivers.base import DeviceHealth, Health
 from automation_server.web.components.icons import Icon
 from automation_server.web.components.layout import Chip
@@ -119,6 +120,7 @@ __all__ = [
     "panel_device_ids",
     "panel_model",
     "placed_controls",
+    "resend_disabled",
     "takes_commands",
     "target_caption",
     "tile_state",
@@ -441,10 +443,28 @@ def other_look_active(shown: Iterable[str], state: ControlState, *, available: b
     keys = set(shown)
     if broken or not available or not keys:
         return False
-    live = state.status in (Status.PENDING, Status.CONFIRMED, Status.ASSUMED) or state.mixed
+    live = state.status in LIVE_STATUSES or state.mixed
     if not live:
         return False
     return state.other or (isinstance(state.value, str) and state.value not in keys)
+
+
+def resend_disabled(
+    shown: Iterable[str], state: ControlState, *, available: bool, broken: bool, reapply: bool
+) -> bool:
+    """True when a scene group's Re-send button on the advanced page is disabled (mirrors
+    ``resendDisabled`` in panel.js; the admin dashboard has its own rule). ``state`` is the placement's
+    view and ``shown`` the option keys it renders. A confirmed scene is never re-pulsed (a toggle would
+    turn it off; Re-send fixes assumed ones) unless its drivers re-apply a look harmlessly (``reapply``),
+    and the server refuses to re-send a look this placement does not show."""
+    return (
+        broken
+        or not available
+        or not isinstance(state.value, str)
+        or (state.status is Status.CONFIRMED and not reapply)
+        or state.other
+        or state.value not in set(shown)
+    )
 
 
 def _hold_ring() -> Any:
@@ -534,15 +554,9 @@ def SceneTiles(
             type="button",
             cls="btn btn-resend",
             data_resend=control.id,
-            # a confirmed scene is never re-pulsed (a toggle would turn it off); Re-send fixes assumed ones,
-            # unless its drivers re-apply a look harmlessly
-            disabled=broken
-            or not up
-            or not isinstance(current.value, str)
-            or (current.status is Status.CONFIRMED and not reapply)
-            # the server refuses to re-send a look this placement does not show
-            or current.other
-            or current.value not in {o.key for o in options},
+            disabled=resend_disabled(
+                (o.key for o in options), current, available=up, broken=broken, reapply=reapply
+            ),
             title="Send the active scene to the lighting again (when it is not confirmed)",
         )
     return Section(
@@ -929,11 +943,13 @@ def _state_dict(state: ControlState, *, broken: bool = False) -> dict[str, Any]:
     }
 
 
-def _viewed(
+def _viewer_state(
     control_id: str,
     states: Mapping[str, ControlState],
-    shown: Mapping[str, tuple[Control, frozenset[str] | None]],
+    shown: Mapping[str, tuple[Control, LookFilter]],
 ) -> ControlState:
+    """The state of ``control_id`` as this page's viewer may see it (``shown``: the look filter of each
+    scene group placed here)."""
     state = states.get(control_id, _UNKNOWN_STATE)
     if control_id not in shown:
         return state
@@ -997,7 +1013,7 @@ def panel_model(
     the scene groups whose looks can be re-applied (``ControlService.reapply_controls``)."""
     controls: dict[str, Any] = {}
     placements = []
-    shown: dict[str, tuple[Control, frozenset[str] | None]] = {}
+    shown: dict[str, tuple[Control, LookFilter]] = {}
     for item in items:
         if item.control.kind is ControlKind.SCENE_GROUP:
             shown[item.control.id] = (item.control, item.placement.option_filter(item.control))
@@ -1047,7 +1063,9 @@ def panel_model(
         "placements": placements,
         "devices": devices,
         # scene groups as this section's placement shows them: a hidden look is neither named nor keyed
-        "state": {cid: _state_dict(_viewed(cid, states, shown), broken=cid in broken) for cid in controls},
+        "state": {
+            cid: _state_dict(_viewer_state(cid, states, shown), broken=cid in broken) for cid in controls
+        },
         "health": {did: health.get(did, DeviceHealth(Health.UNKNOWN)).status.value for did in device_ids},
         "healthRank": {h.value: h.severity for h in Health},  # the one ranking (Health.severity)
         "presentation": {

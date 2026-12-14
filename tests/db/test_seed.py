@@ -214,12 +214,45 @@ def test_placement_look_filter_round_trips(repo: Repo) -> None:
 
 
 def test_placement_look_filter_is_checked() -> None:
-    with pytest.raises(seed.SeedError, match="at least one option key"):
-        seed.parse_seed_text(LOOKS.replace('options = ["off", "full", "off"]', "options = []"))
+    # an empty list fails closed (no look, "Needs setup" on that page): a warning, never a refusal
+    empty = seed.parse_seed_text(LOOKS.replace('options = ["off", "full", "off"]', "options = []"))
+    placement = empty.panel("a").placement("a.lights", Section.MAIN)  # type: ignore[union-attr]
+    assert placement is not None and placement.options == ()
+    assert placement.needs_looks(empty.control("a.lights"))  # type: ignore[arg-type]
+    warned = [i for i in empty.shape_issues() if i.code == "placement_options"]
+    assert (
+        warned and not [i for i in warned if i.is_error] and "shows none (Needs setup)" in warned[0].message
+    )
     # unknown keys are a warning (the import goes ahead; the placement ignores them)
     site = seed.parse_seed_text(LOOKS.replace('"off", "full", "off"', '"off", "disco"'))
     issues = [i for i in site.shape_issues() if i.code == "placement_options"]
     assert issues and not [i for i in issues if i.is_error] and "'disco'" in issues[0].message
+
+
+def test_a_fail_closed_look_filter_survives_export_and_import(
+    repo: Repo, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A filter stored broken loads fail-closed (``()``) and exports as ``options = []``; that backup
+    imports again (a ``placement_options`` warning, not an error) and keeps failing closed — it never
+    turns into "every look"."""
+    seed.import_site(repo, seed.parse_seed_text(LOOKS))
+    with repo.db.connect() as conn:
+        conn.exec_driver_sql(
+            "UPDATE panel_controls SET options = '{broken' WHERE control_id = 'a.lights' AND section = 'main'"
+        )
+    with caplog.at_level("WARNING", logger="automation_server.db.repo"):
+        stored = repo.load_site()
+    assert stored.panel("a").placement("a.lights", Section.MAIN).options == ()  # type: ignore[union-attr]
+    text = seed.export_text(repo)
+    assert tomllib.loads(text)["panels"][0]["main"] == [{"control": "a.lights", "options": []}]
+    restored = seed.parse_seed_text(text)
+    assert restored == stored
+    seed.import_site(repo, restored, replace=True)
+    with caplog.at_level("WARNING", logger="automation_server.db.repo"):
+        again = repo.load_site()
+    assert again == stored
+    placement = again.panel("a").placement("a.lights", Section.MAIN)  # type: ignore[union-attr]
+    assert placement is not None and placement.option_filter(again.control("a.lights")).fails_closed  # type: ignore[arg-type]
 
 
 def test_a_scene_group_settle_time_round_trips(repo: Repo) -> None:

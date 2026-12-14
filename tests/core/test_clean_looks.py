@@ -23,7 +23,7 @@ from tests.core.support import (
     with_panel,
 )
 
-from automation_server.core.controls import ALREADY_CONFIRMED, ALREADY_ON, NOT_ACKNOWLEDGED
+from automation_server.core.controls import ALREADY_CONFIRMED, ALREADY_ON, APPLIED_LATE, NOT_ACKNOWLEDGED
 from automation_server.core.model import (
     Binding,
     BindingRole,
@@ -320,6 +320,30 @@ async def test_a_partial_fan_out_failure_is_a_visible_warning(
     assert h.state(LIGHTS).status is Status.CONFIRMED  # the read-back says Off is stopped
 
 
+async def test_a_binding_that_timed_out_next_to_a_delivered_one_is_not_acknowledged(
+    make_harness: HarnessFactory, repo: Repo
+) -> None:
+    """A fan-out where one binding was delivered and another timed out: the timed-out send may still
+    land, so the warning says "Not acknowledged by", never "Not sent to" (kept for real failures)."""
+    h = await make_harness(fan_out_looks(), publish_hz=0, send_timeout_s=1.0)
+    hang = Hang(h.sim("audio"), "recall")
+    task = asyncio.create_task(h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "full"))
+    await h.settle()
+    await h.advance(1.0)
+    result = await task
+    assert result.ok and result.error == "Not acknowledged by Audio console"
+    assert result.state is not None and result.state.error == "Not acknowledged by Audio console"
+    await h.audit.drain()
+    assert repo.query_audit(limit=1)[0].detail["warning"] == "Not acknowledged by Audio console"
+    hang.release()
+    await h.settle()
+    # a real failure next to a timeout names both, each in its own words
+    control = h.svc.site.control(LIGHTS)
+    assert control is not None
+    warning, _note = h.svc._send_warning(control, [], ["lights"], ["audio"])
+    assert warning == "Not sent to Lighting. Not acknowledged by Audio console"
+
+
 async def test_a_partial_level_fan_out_warns_and_still_confirms(make_harness: HarnessFactory) -> None:
     site = demo_site()
     controls = tuple(
@@ -529,30 +553,45 @@ async def test_an_ack_warning_names_only_the_looks_the_actor_may_see(
 
 def test_look_notes_are_worded_per_viewer() -> None:
     from automation_server.core.looks import note_text, panel_view
+    from automation_server.core.model import EVERY_LOOK, NO_LOOK, LookFilter
     from automation_server.core.state import ControlState, LookIssue, LookNote
 
     control = demo_site().control(LIGHTS)
     assert control is not None
+    full_only = LookFilter.only({"full"})
     several = LookNote(LookIssue.SEVERAL_RUNNING, ("half", "full", "off"), extra="Not sent to Audio")
     assert note_text(control, several) == "Several looks running: Half, Full, Off. Not sent to Audio"
     assert (
-        note_text(control, several, {"full"}) == "Several looks running: Full, other looks. Not sent to Audio"
+        note_text(control, several, full_only)
+        == "Several looks running: Full, other looks. Not sent to Audio"
     )
-    assert note_text(control, several, set()) == "Several looks running. Not sent to Audio"
+    assert note_text(control, several, NO_LOOK) == "Several looks running. Not sent to Audio"
     previous = LookNote(LookIssue.PREVIOUS_RUNNING, ("half",))
-    assert note_text(control, previous, {"full"}) == "Previous look still running"
+    assert note_text(control, previous, full_only) == "Previous look still running"
     unstopped = LookNote(LookIssue.UNSTOPPED, ("/look/x",))  # an address no option has: never shown
     assert note_text(control, unstopped) == "Look applied, but these could not be stopped: /look/x"
-    assert note_text(control, unstopped, {"full"}) == "Look applied, but another look could not be stopped"
+    assert note_text(control, unstopped, full_only) == "Look applied, but another look could not be stopped"
     state = ControlState(value="half", status=Status.ERROR, error="x", note=previous)
-    view = panel_view(control, state, frozenset({"full"}))
+    view = panel_view(control, state, full_only)
     assert (view.value, view.other, view.error, view.mixed) == (
         None,
         True,
         "Previous look still running",
         True,
     )
-    assert panel_view(control, state, None) == replace(state, error="Previous look still running: Half")
+    assert panel_view(control, state, EVERY_LOOK) == replace(state, error="Previous look still running: Half")
+
+
+def test_a_look_filter_says_what_it_shows() -> None:
+    """``LookFilter`` replaces the three meanings of a bare key set: every look, some, or none."""
+    from automation_server.core.model import EVERY_LOOK, NO_LOOK, LookFilter
+
+    assert EVERY_LOOK.shows_all and not EVERY_LOOK.fails_closed and EVERY_LOOK.allows("anything")
+    assert NO_LOOK.fails_closed and not NO_LOOK.shows_all and not NO_LOOK.allows("full")
+    some = LookFilter.only(["full", "off"])
+    assert not some.shows_all and not some.fails_closed
+    assert some.allows("full") and not some.allows("half") and some.keys == {"full", "off"}
+    assert LookFilter.only([]) == NO_LOOK
 
 
 # --------------------------------------------------------------------------- item 7: toggle hazard
@@ -619,6 +658,48 @@ async def test_a_recall_that_times_out_is_not_silent_and_its_late_outcome_applie
     assert state.status in (Status.PENDING, Status.CONFIRMED)
     await h.advance(2.0)
     assert (h.state(LIGHTS).value, h.state(LIGHTS).status) == ("full", Status.CONFIRMED)
+
+
+async def test_a_late_recall_outcome_is_audited_like_the_command(
+    make_harness: HarnessFactory, repo: Repo
+) -> None:
+    """A recall that timed out wrote no audit row (the command failed); when it lands after all, the
+    look it applied gets the row the command would have had: same actor and op, from the value shown
+    when it was sent, with the warning "Applied after a timeout"."""
+    h = await make_harness(publish_hz=0, send_timeout_s=1.0)
+    lights = h.sim("lights")
+    assert (await h.svc.command(user_actor(name="ann"), LIGHTS, CommandOp.SELECT, "off")).ok
+    await h.settle()
+    hang = Hang(lights, "recall")
+    task = asyncio.create_task(h.svc.command(user_actor(name="ann"), LIGHTS, CommandOp.SELECT, "full"))
+    await h.settle()
+    await h.advance(1.0)
+    assert not (await task).ok
+    await h.audit.drain()
+    assert [r.detail["value"] for r in repo.query_audit(limit=5) if r.action == "control_command"] == ["off"]
+    hang.release()
+    await h.settle()
+    await h.audit.drain()
+    row = repo.query_audit(limit=1)[0]
+    assert (row.action, row.target, row.actor_id) == ("control_command", LIGHTS, "ann")
+    assert (row.detail["op"], row.detail["from"], row.detail["value"]) == ("select", "off", "full")
+    assert row.detail["warning"] == APPLIED_LATE == "Applied after a timeout"
+
+
+async def test_a_fanned_out_late_recall_is_audited_once(make_harness: HarnessFactory, repo: Repo) -> None:
+    """Both sends of a fan-out look time out and both land later: one tap, one audit row."""
+    h = await make_harness(fan_out_looks(), publish_hz=0, send_timeout_s=1.0)
+    hangs = [Hang(h.sim("lights"), "recall"), Hang(h.sim("audio"), "recall")]
+    task = asyncio.create_task(h.svc.command(user_actor(name="ann"), LIGHTS, CommandOp.SELECT, "full"))
+    await h.settle()
+    await h.advance(1.0)
+    assert not (await task).ok
+    for hang in hangs:
+        hang.release()
+        await h.settle()
+    await h.audit.drain()
+    late = [r for r in repo.query_audit(limit=10) if r.detail.get("warning", "").startswith(APPLIED_LATE)]
+    assert len(late) == 1 and late[0].detail["value"] == "full"
 
 
 async def test_a_late_recall_outcome_never_overrides_a_newer_command(make_harness: HarnessFactory) -> None:

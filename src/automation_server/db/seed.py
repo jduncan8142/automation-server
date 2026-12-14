@@ -23,8 +23,9 @@ Seed format (TOML 1.0, as parsed by ``tomllib``)::
     main = [                             #   options? (scene_group: the option keys shown; omit = all)
       { control = "main.volume", mute = "main.mute", max_level = 0.75 },
       { control = "main.lights", options = ["full", "off"] },
-    ]                                    # (a list none of whose keys exists fails closed: no look
-                                         #  shown there, "Needs setup"; an empty list is refused)
+    ]                                    # (a list none of whose keys exists — or an empty list, as
+                                         #  export writes a filter stored broken — fails closed: no
+                                         #  look shown there, "Needs setup"; a placement_options warning)
     advanced = [{ control = "main.volume", max_level = 0.875, label_override = "Main" }]
 
 Parsing validates the structure (pydantic models) and the data-only checks
@@ -224,10 +225,8 @@ def _panel(raw: Any, index: int, errors: list[str]) -> dict[str, Any]:
             bad = set(item) - PLACEMENT_KEYS
             if bad:
                 errors.append(f"{where}: {section.value}[{position}] unknown keys {', '.join(sorted(bad))}")
-            if item.get("options") == []:  # omit the key to show every option
-                errors.append(
-                    f"{where}: {section.value}[{position}] options must list at least one option key"
-                )
+            # ``options = []`` is accepted: it fails closed (no look; shape_issues warns), which is how a
+            # filter stored broken exports, so such a backup still restores. Omit the key for every look.
             placements.append({**item, "section": section.value, "position": position})
     panel = {
         k: raw[k] for k in ("slug", "name", "theme", "auth_mode", "allowed_cidrs", "settings") if k in raw

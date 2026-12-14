@@ -78,6 +78,7 @@ from automation_server.live.protocol import (
 )
 
 if TYPE_CHECKING:
+    from automation_server.core.controls import PanelView
     from automation_server.db.repo import AuditRecord
 
 __all__ = ["Connection", "ConnectionKind", "Hub", "SnapshotFactory", "TooManyConnections"]
@@ -445,7 +446,7 @@ class Hub:
         state: ControlState,
         *,
         broken: bool = False,
-        view: Callable[[str, bool], ControlState] | None = None,
+        view: PanelView | None = None,
     ) -> None:
         """Fan a state change out to admin sockets and to the panel sockets that may see the control
         (see the module docstring); panels get a broken control's error as ``Needs setup``.

@@ -37,9 +37,10 @@
   CONFIRMED and clears ``error``. An unconfirmed report only fills in a control that has no better
   information (UNKNOWN, ASSUMED or ERROR) and is shown ASSUMED; it never overrides PENDING or CONFIRMED.
 - **Confirm timers.** 2.0 s after a command (re-armed on each level set); expiry → status ERROR
-  "Not confirmed by <device>" and a ``read()`` of the feedback points (done by the service). The
-  service also keeps a second set of :class:`ConfirmTimers` for scene groups' settle windows (each
-  armed with its group's ``settle_s``).
+  "Not confirmed by <device>" and a ``read()`` of the feedback points (done by the service).
+- **Settle windows.** :class:`SettleWindows` keeps each scene group's settle window (``settle_s``):
+  when it ends (a timer polled by the service, like the confirm timers) and, after it passed, that it
+  was open until the group settles; its :meth:`SettleWindows.hold` is the ``hold`` above.
 """
 
 from __future__ import annotations
@@ -65,6 +66,7 @@ __all__ = [
     "ConfirmTimers",
     "ReverseIndex",
     "SceneTracker",
+    "SettleWindows",
     "apply_point_event",
     "finite_float",
     "point_value",
@@ -81,8 +83,8 @@ _NO_OVERRIDE_UNCONFIRMED = frozenset({Status.PENDING, Status.CONFIRMED})
 _RUNNING_SIDE_BY_SIDE: Final = frozenset({LookIssue.PREVIOUS_RUNNING, LookIssue.SEVERAL_RUNNING})
 
 Hold = Callable[[Control], bool]
-"""``ControlService``'s settle window: True while a mixed scene group must not be shown as an error yet
-(called when feedback alone makes it mixed; the first call opens the window)."""
+"""The settle window (:meth:`SettleWindows.hold`): True while a mixed scene group must not be shown as
+an error yet (called when feedback alone makes it mixed; the first call opens the window)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +210,82 @@ class ConfirmTimers:
 
     def next_deadline(self) -> float | None:
         return min(self._deadlines.values(), default=None)
+
+
+class SettleWindows:
+    """Scene groups' settle windows (``params.settle_s``, about the longest fade-out between looks):
+    looks still running side by side within one are a crossfade, not yet an error.
+
+    A window is opened by a select (:meth:`open`) or by the first mix feedback alone produces
+    (:meth:`hold`). Its end is a deadline polled by the service (:meth:`expired`,
+    :meth:`next_deadline`); after it passed the window is still remembered until the group settles
+    (:meth:`close_if_settled`, :meth:`close`), so a mix that outlived it is an error at once and is
+    never held again. ``on_open`` is called whenever a deadline is set (the service wakes its pump)."""
+
+    def __init__(self, clock: Clock, *, on_open: Callable[[], None] = lambda: None) -> None:
+        self.clock = clock
+        self._on_open = on_open
+        self._timers = ConfirmTimers(clock)
+        """Windows that are open now: their end."""
+        self._until: dict[str, float] = {}
+        """Scene group → end of its current window, kept after it passed until the group settles."""
+
+    def open(self, control: Control) -> None:
+        """A look was sent: looks still running next to it are a crossfade for ``settle_s`` (0: none)."""
+        settle_s = control.params.settle_s
+        if settle_s <= 0:
+            self.close(control.id)
+            return
+        self._until[control.id] = self.clock.monotonic() + settle_s
+        self._timers.arm(control.id, settle_s)
+        self._on_open()
+
+    def close(self, control_id: str) -> None:
+        """Forget the group's window (it settled, or nothing will confirm it)."""
+        self._until.pop(control_id, None)
+        self._timers.cancel(control_id)
+
+    def is_open(self, control_id: str) -> bool:
+        """True while the group's window has not ended yet."""
+        return control_id in self._timers
+
+    def hold(self, control: Control) -> bool:
+        """The :data:`Hold` of :func:`apply_point_event`: True while a mix that feedback alone produced
+        (a desk crossfade, a restart that found two looks running) must not be an error yet. The first
+        mix opens the group's window; once it passed, a mix is an error at once until the group
+        settles."""
+        if control.params.settle_s <= 0:
+            return False
+        until = self._until.get(control.id)
+        if until is None:
+            self.open(control)
+            return True
+        return self.clock.monotonic() < until - DUE_TOLERANCE_S
+
+    def close_if_settled(self, control_id: str, state: ControlState) -> None:
+        """Close the group's window once it settled: CONFIRMED, nothing active, or an error that is not
+        about mixed looks ("Not confirmed")."""
+        if control_id not in self._until:
+            return
+        if (
+            state.status is Status.CONFIRMED
+            or state.value is None
+            or (state.status is Status.ERROR and state.note is None)
+        ):
+            self.close(control_id)
+
+    def expired(self) -> list[str]:
+        """Pop and return the groups whose window just ended (they stay remembered, see the class)."""
+        return self._timers.expired()
+
+    def next_deadline(self) -> float | None:
+        return self._timers.next_deadline()
+
+    def retain(self, control_ids: Iterable[str]) -> None:
+        keep = set(control_ids)
+        self._timers.retain(keep)
+        for control_id in [c for c in self._until if c not in keep]:
+            del self._until[control_id]
 
 
 class SceneTracker:

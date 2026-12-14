@@ -13,7 +13,17 @@ from typing import Any, Final
 
 from automation_server.clock import Clock
 
-__all__ = ["UNSET", "ControlState", "LookIssue", "LookNote", "StateStore", "StateValue", "Status"]
+__all__ = [
+    "LIVE_STATUSES",
+    "MAX_ERROR_LEN",
+    "UNSET",
+    "ControlState",
+    "LookIssue",
+    "LookNote",
+    "StateStore",
+    "StateValue",
+    "Status",
+]
 
 StateValue = float | bool | str | None
 
@@ -24,6 +34,13 @@ class Status(enum.StrEnum):
     CONFIRMED = "confirmed"  # value reported by a device (push, reply, poll, feedback binding)
     ASSUMED = "assumed"  # one-way path: we sent it; nothing can confirm it
     ERROR = "error"  # command failed or was not confirmed in time
+
+
+LIVE_STATUSES: Final = frozenset({Status.PENDING, Status.CONFIRMED, Status.ASSUMED})
+"""Statuses whose value is live: sent, reported or assumed in effect (mirrors ``LIVE_STATUSES`` in
+tiles.js)."""
+MAX_ERROR_LEN: Final = 200
+"""The longest ``ControlState.error`` (and driver-reported problem text) the service keeps."""
 
 
 class LookIssue(enum.StrEnum):
