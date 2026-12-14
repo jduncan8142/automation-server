@@ -93,7 +93,10 @@ and the admin console edits it. Keep the seed in git as documentation and as a r
    `command` (send only, e.g. QLC+ OSC pulses) or `feedback` (read only, e.g. QLC+ `function:<name>`).
 4. **Panels**: one per wall location (`slug` is the URL `/panel/<slug>`), `theme` (dark by default),
    `main` placements for everyone and `advanced` placements behind the PIN, each with an optional
-   `max_level` cap (0.75 = 0 dB on an X32 fader) and a paired `mute`.
+   `max_level` cap (0.75 = 0 dB on an X32 fader) and a paired `mute`. A `scene_group` placement can
+   show only some looks: `options = ["full", "off"]` (omit it for all looks; an empty list is refused).
+   Place the control in both sections to offer a few looks on `main` and all of them behind the PIN;
+   do not split the looks across two scene groups (each would only stop its own looks).
 
 Validate before importing, and import into a fresh data directory or replace an existing site. On a
 development machine (`uv run automation-server --data-dir ./instance-<site> ...`) relative paths work.

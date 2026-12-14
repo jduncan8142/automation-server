@@ -192,6 +192,38 @@ def test_panels_crud(seeded: Repo) -> None:
     assert seeded.delete_panel("gym-north") and len(seeded.list_panels()) == 1
 
 
+def test_a_placement_look_filter_round_trips(seeded: Repo, caplog: pytest.LogCaptureFixture) -> None:
+    """Option keys are stored as JSON (NULL = every look); a malformed stored value degrades to every
+    look with a log line instead of breaking ``load_site``."""
+    gym = seeded.get_panel("gym")
+    assert gym is not None
+    lights = gym.placement("gym.lights", Section.MAIN)
+    assert lights is not None
+    keys = tuple(o.key for o in seeded.load_site().control("gym.lights").options[:2])  # type: ignore[union-attr]
+    filtered = lights.model_copy(update={"options": keys})
+    updated = gym.model_copy(
+        update={"placements": tuple(filtered if p is lights else p for p in gym.placements)}
+    )
+    seeded.upsert_panel(updated)
+    assert seeded.get_panel("gym") == updated
+    with seeded.db.connect() as conn:
+        stored = conn.exec_driver_sql(
+            "SELECT options FROM panel_controls WHERE control_id = 'gym.lights' AND section = 'main'"
+        ).scalar_one()
+        assert stored is not None and stored.startswith("[")
+    for bad in ("{not json", "[]", '["Not A Key"]', '{"full": true}', "[1]"):
+        with seeded.db.connect() as conn:
+            conn.exec_driver_sql(
+                "UPDATE panel_controls SET options = ? WHERE control_id = 'gym.lights' AND section = 'main'",
+                (bad,),
+            )
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="automation_server.db.repo"):
+            placement = seeded.load_site().panel("gym").placement("gym.lights", Section.MAIN)  # type: ignore[union-attr]
+        assert placement is not None and placement.options is None, bad
+        assert "malformed look filter" in caplog.text, bad
+
+
 def test_replace_site_keeps_panel_ids_and_tokens(seeded: Repo) -> None:
     gym_id = seeded.get_panel_record("gym").id  # type: ignore[union-attr]
     seeded.create_panel_token(token_id="t1", panel_id=gym_id, secret_hash="h")

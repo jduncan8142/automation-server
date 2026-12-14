@@ -457,7 +457,7 @@ Maillot's GPL emulator is only for manual testing in a separate process. Do not 
 | **Option** | `key`, `label`, `icon`, `confirm` (`none` / `hold`) | One choice in a `scene_group` |
 | **Binding** | `device`, `address`, `role`, `min`, `max`, `params` | Belongs to a control (level/mute) or an option (scene_group). Several bindings fan out. |
 | **Panel** | `slug` (URL `/panel/<slug>`), `name`, `theme` (dark by default), `auth_mode`, optional PIN override, `settings` | One per wall location. Several kiosks may share a slug; each has its own credential and its own elevation (§9.5). |
-| **Placement** | `panel`, `control`, `section` (`main` / `advanced`), `position`, `max_level`, `mute` (paired mute control), `label_override` | The advanced page = the same panel's `advanced` section behind the PIN |
+| **Placement** | `panel`, `control`, `section` (`main` / `advanced`), `position`, `max_level`, `mute` (paired mute control), `label_override`, `options` (scene groups: the option keys shown; `null` = all) | The advanced page = the same panel's `advanced` section behind the PIN. `options` is the **look filter**: e.g. 4 everyday looks on `main`, all 12 on `advanced` (the control placed in both sections, the advanced placement without a filter) |
 
 ### 6.2 Control kinds and values
 
@@ -487,6 +487,7 @@ Control `params`:
 ### 6.4 Validation (startup, `check`, admin save)
 
 - **Data integrity.** Every binding's device exists and is enabled. The driver's capabilities include what the kind needs. `check_address(address, kind)` passes. Each scene_group option has at least one command binding. Each placement refers to an existing control. A `mute` pairing points to a `mute` control. `max_level` is in 0..1.
+- **Look filters** (a placement's `options`) are checked as *warnings* for that panel (`placement_options`, carrying only the panel slug), never as errors: a filter on a control that is not a scene group is ignored, unknown option keys are ignored, and a filter left with no existing key shows **every** look rather than an empty tile grid. A stale filter after an option was renamed must not mark the control broken on every panel or block a seed import. Duplicate keys are dropped when the placement is read. The seed parser and the layout editor refuse an empty list (omit the key, or tick every look, for "all").
 - **Runtime binding errors.** Unresolvable QLC+ function names surface from the driver after it connects.
 - **Failure behaviour.** A failing control is marked `broken` with a reason, rendered disabled ("Needs setup"), and listed on the admin dashboard. Nothing crashes.
 
@@ -501,6 +502,8 @@ Control `params`:
 | User with `controls.operate` (admin dashboard, API) | Any control | `hard_max` |
 
 Over-cap values are **clamped server-side**, not rejected. The ack carries the applied value, so the fader snaps to the cap `[SEC §3.8]`.
+
+**Look filter.** For a scene group, the placement the actor operates (the same one the cap comes from: advanced when elevated, else main) also limits the looks: a panel actor's `select` or `force_select` of a key outside that placement's `options` is refused (`forbidden`, "Not available here"), and so is a Re-send while the shown look is outside it. The check runs again under the control's lock, like every other grant. Users and API callers with `controls.operate` and the system reach every look. Hidden looks are never rendered on that page (tiles and the panel model list only the shown options), but state messages keep the real active key, so the repeat-tap guard stays right; when the active look is hidden, the tiles show "Another look is active" and none is lit, and tapping any shown look replaces it. The control's own options are **never** filtered: the exclusivity group sent with a recall (§7.3) is built from every option, so a look chosen on the main page also stops one only the advanced page shows. **Do not split one set of looks across two scene groups** (a small control on `main`, a big one on `advanced`, sharing functions): exclusivity, the no-op check, the command lock and the shown state are all per control, so the small control would stop only its own siblings and both could show a look as active. Use one control with a look filter on its main placement.
 
 ### 6.6 Sample site seed (editable data, not code)
 
@@ -642,7 +645,7 @@ slug = "gym"                    # URL: /panel/gym
 name = "Gym"
 theme = "dark"                  # kiosk theme: dark | light | system (§10.2)
 main = [
-  { control = "gym.lights" },
+  { control = "gym.lights" },               # add options = ["key", ...] to show only some looks here
   { control = "gym.volume", mute = "gym.mute", max_level = 0.75 },   # 0.75 -> step 767 = -0.01 dB
 ]
 advanced = [
@@ -820,7 +823,7 @@ $AUTOMATION_DATA_DIR/               # /var/lib/automation-server under systemd S
 
 The dev default is `./instance/`, which `.gitignore` already ignores along with `*.db*` and `.sesskey`.
 
-### 8.4 SQLite schema (v1, `user_version = 1`)
+### 8.4 SQLite schema (v2, `user_version = 2`)
 
 The tables are SQLModel models in `db/tables.py`. Every connection sets `PRAGMA journal_mode=WAL` and `PRAGMA foreign_keys=ON`; a foreign-key violation raised as expected in the spike `[SPIKE]`. Timestamps are UTC ISO-8601 strings and JSON columns hold validated pydantic dumps.
 
@@ -863,6 +866,7 @@ CREATE TABLE panel_controls (
   control_id TEXT NOT NULL REFERENCES controls(id) ON DELETE CASCADE,
   section TEXT NOT NULL CHECK (section IN ('main','advanced')), position INTEGER NOT NULL DEFAULT 0,
   max_level REAL, mute_control_id TEXT REFERENCES controls(id) ON DELETE SET NULL, label_override TEXT,
+  options TEXT,                                      -- v2: look filter, JSON option keys; NULL = all
   PRIMARY KEY (panel_id, control_id, section));
 CREATE TABLE panel_tokens (                          -- pairing credentials (revocable)
   id TEXT PRIMARY KEY, panel_id INTEGER NOT NULL REFERENCES panels(id) ON DELETE CASCADE,
@@ -908,7 +912,8 @@ Sources: `[SEC §2.1–2.3, §3.4]`.
 ### 8.5 Migrations, seed, backups
 
 - **Migrations.** `db/migrations.py` holds `MIGRATIONS: list[tuple[int, Callable[[Connection], None]]]`.
-  - On startup: read `PRAGMA user_version`. If it is 0, call `SQLModel.metadata.create_all()` and set it to 1.
+  - On startup: read `PRAGMA user_version`. If it is 0, call `SQLModel.metadata.create_all()` and set it to the current version.
+  - v2: `ALTER TABLE panel_controls ADD COLUMN options TEXT` (a placement's look filter, §6.1). It stores option **keys**, not `control_options.id`, because option rows are re-inserted on every control save. A malformed stored value is logged and read as `NULL` (every look); it never stops `load_site`.
   - Otherwise, take a `sqlite3` online backup into `backups/` and apply pending steps in one transaction.
   - **Refuse to start** if the DB version is newer than the code. Alembic is deferred until the schema churns `[FH §11]`.
 - **Seed.** `automation-server seed import [--replace] FILE` validates the whole file with the same pydantic models and the validator (§6.4) before writing. `seed export` writes the DB back to TOML with `tomli-w` (round trip checked `[SPIKE]`), so the gym configuration can live in git as a backup.
@@ -1155,7 +1160,7 @@ The header clock is corrected from the server's `now` in each snapshot (§7.6), 
 
 - **Layout.** A left sidebar (collapsing to a top bar under 900 px) with Dashboard, Panels, Controls, Devices, Users, Security, Audit, Settings, Brand, System. The header carries the product name, theme toggle and user menu.
 - **Dashboard.** Live through `/ws/admin`: device health cards (with Simulate on `sim`), connected panels (IP, build, last seen), a live control strip where admins can operate any control, broken bindings, lockout badges, and the recent audit log.
-- **Panels.** List; create; edit the main/advanced layout as ordered lists of placements with caps and mute pairing; theme; auth mode and CIDRs; "Pair a kiosk" (shows the code and countdown); tokens with Revoke; PIN override.
+- **Panels.** List; create; edit the main/advanced layout as ordered lists of placements with caps, mute pairing and, for scene groups, the looks shown (one checkbox per option; all ticked stores "all", so looks added later appear; a changed control resets to all); theme; auth mode and CIDRs; "Pair a kiosk" (shows the code and countdown); tokens with Revoke; PIN override.
 - **Controls.** Forms for controls, options and bindings, with an address helper per driver (X32 address picker with discovered names; QLC+ function picker from WS discovery; OSC path to QLC+ channel number). Saving runs validation, and "Test" fires the command.
 - **Devices.** Create and edit with a driver-specific form generated from `config_model`; secret reference; Apply (restart); health detail; Discover.
 - **Users, Security, Audit, Settings, Brand, System:**

@@ -24,7 +24,7 @@ from tests.core.support import (
 )
 
 from automation_server.auth.permissions import Permission
-from automation_server.core.controls import ALREADY_CONFIRMED, Actor, ActorKind
+from automation_server.core.controls import ALREADY_CONFIRMED, HIDDEN_OPTION, Actor, ActorKind
 from automation_server.core.model import (
     Binding,
     BindingRole,
@@ -616,3 +616,112 @@ async def test_huge_integers_are_invalid_not_a_crash(make_harness: HarnessFactor
     result = await h.svc.command(user_actor(), VOLUME, CommandOp.SET, 10**400)
     assert not result.ok and result.code == "invalid"
     assert ControlKind.LEVEL  # (the reconcile side is covered in test_reconcile)
+
+
+# --------------------------------------------------------------------------- look filter (issue #13)
+def filtered_site(*shown: str) -> object:
+    """The demo site with the main panel's ``main`` lights placement showing only ``shown``; the
+    advanced placement of the same control shows every look."""
+    site = demo_site()
+    main = site.panels[0]
+    placements = tuple(
+        p.model_copy(update={"options": shown}) if p.control == LIGHTS and p.section is Section.MAIN else p
+        for p in main.placements
+    )
+    return with_panel(site, "main", *placements)
+
+
+async def test_a_main_actor_cannot_select_a_hidden_look(make_harness: HarnessFactory) -> None:
+    h = await make_harness(filtered_site("full", "off"))
+    refused = await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, "half")
+    assert not refused.ok and refused.code == "forbidden" and refused.error == HIDDEN_OPTION
+    # force_select is advanced-only anyway; an elevated actor whose advanced placement hides the look
+    # is covered by test_resend_of_a_hidden_look_is_refused
+    assert (await h.svc.command(panel_actor(), LIGHTS, CommandOp.FORCE_SELECT, "half")).code == "forbidden"
+    # an unknown key is refused the same way: a main screen cannot probe for hidden keys
+    assert (await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, "disco")).code == "forbidden"
+    assert sent(h.sim("lights")) == []
+    assert (await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, "full")).ok
+    # the advanced placement (no filter), admins, API callers and the system reach every look
+    await h.settle()
+    assert (await h.svc.command(panel_actor(elevated=True), LIGHTS, CommandOp.SELECT, "half")).ok
+    await h.settle()
+    assert (await h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "off")).ok
+    await h.settle()
+    api = Actor(ActorKind.API, username="script", permissions=frozenset({Permission.CONTROLS_OPERATE}))
+    assert (await h.svc.command(api, LIGHTS, CommandOp.SELECT, "half")).ok
+    await h.settle()
+    assert (await h.svc.command(Actor.system(), LIGHTS, CommandOp.SELECT, "full")).ok
+    # a panel user without controls.operate is held to the placement like the kiosk
+    panel_user = user_actor(Permission.PANEL_USE, slug="main")
+    assert (await h.svc.command(panel_user, LIGHTS, CommandOp.SELECT, "half")).code == "forbidden"
+
+
+async def test_a_visible_look_chosen_on_main_stops_a_hidden_look(make_harness: HarnessFactory) -> None:
+    """The control's options are never filtered: the exclusivity group is built from every look, so
+    a look chosen on the main screen also stops one only the advanced page shows."""
+    h = await make_harness(filtered_site("full", "off"))
+    lights = h.sim("lights")
+    hidden = await h.svc.command(panel_actor(elevated=True, conn="adv"), LIGHTS, CommandOp.SELECT, "half")
+    assert hidden.ok
+    await h.settle()
+    assert h.state(LIGHTS).value == "half" and lights.value("/look/half") is True
+    visible = await h.svc.command(panel_actor(conn="main"), LIGHTS, CommandOp.SELECT, "full")
+    assert visible.ok and not visible.noop
+    await h.settle()
+    assert lights.value("/look/half") is False and lights.value("/look/full") is True
+    state = h.state(LIGHTS)
+    assert state.value == "full" and state.status is Status.CONFIRMED
+    for op in (CommandOp.SELECT, CommandOp.FORCE_SELECT):
+        assert (await h.svc.command(panel_actor(), LIGHTS, op, "half")).code == "forbidden"
+    assert lights.value("/look/half") is False
+
+
+async def test_resend_of_a_hidden_look_is_refused(make_harness: HarnessFactory) -> None:
+    """Re-send repeats the shown look: refused when the actor's placement does not show it."""
+    site = filtered_site("full", "off")
+    main = site.panels[0]
+    advanced_only = tuple(
+        p.model_copy(update={"options": ("full",)})
+        if p.control == LIGHTS and p.section is Section.ADVANCED
+        else p
+        for p in main.placements
+    )
+    h = await make_harness(with_panel(site, "main", *advanced_only))
+    assert (await h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "half")).ok
+    await h.settle()
+    refused = await h.svc.resend(panel_actor(elevated=True), LIGHTS)
+    assert not refused.ok and refused.code == "forbidden" and refused.error == HIDDEN_OPTION
+    forced = await h.svc.command(panel_actor(elevated=True), LIGHTS, CommandOp.FORCE_SELECT, "half")
+    assert forced.code == "forbidden" and forced.error == HIDDEN_OPTION
+    assert (await h.svc.resend(user_actor(), LIGHTS)).ok  # controls.operate: every look
+    assert sent(h.sim("lights")) == [("recall", "/look/half", True)]
+
+
+async def test_a_reload_that_hides_a_look_applies_to_a_queued_select(
+    make_harness: HarnessFactory, repo: Repo
+) -> None:
+    """The look filter is checked again under the control's lock, like every other grant."""
+    h = await make_harness(publish_hz=0)
+    hang = Hang(h.sim("lights"), "recall")
+    admin = asyncio.create_task(h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "full"))
+    await h.settle()
+    panel = asyncio.create_task(h.svc.command(panel_actor(conn="c2"), LIGHTS, CommandOp.SELECT, "half"))
+    await h.settle()
+    repo.replace_site(filtered_site("full", "off"))
+    await h.svc.reload()
+    hang.release()
+    assert (await admin).ok
+    refused = await panel
+    assert refused.code == "forbidden" and refused.error == HIDDEN_OPTION
+    assert [c[0] for c in hang.calls] == ["/look/full"]
+
+
+async def test_a_stale_look_filter_shows_every_look(make_harness: HarnessFactory) -> None:
+    """A filter whose keys all disappeared (an option was renamed) falls back to every look, with a
+    ``placement_options`` warning, instead of an empty tile grid."""
+    h = await make_harness(filtered_site("gone"))
+    assert "placement_options" in [i.code for i in h.svc.report.warnings]
+    assert "placement_options" not in [i.code for i in h.svc.report.errors]
+    assert LIGHTS not in h.svc.broken()
+    assert (await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, "half")).ok

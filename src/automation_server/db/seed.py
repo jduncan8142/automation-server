@@ -19,8 +19,11 @@ Seed format (TOML 1.0, as parsed by ``tomllib``)::
     key = "full"
 
     [[panels]]                           # slug, name, theme?, auth_mode?, allowed_cidrs?, settings?
-    slug = "main"
-    main = [{ control = "main.volume", mute = "main.mute", max_level = 0.75 }]
+    slug = "main"                        # placement keys: control, max_level?, mute?, label_override?,
+    main = [                             #   options? (scene_group: the option keys shown; omit = all)
+      { control = "main.volume", mute = "main.mute", max_level = 0.75 },
+      { control = "main.lights", options = ["full", "off"] },
+    ]
     advanced = [{ control = "main.volume", max_level = 0.875, label_override = "Main" }]
 
 Parsing validates the structure (pydantic models) and the data-only checks
@@ -80,7 +83,7 @@ PARAM_KEYS: Final = frozenset(ControlParams.model_fields)
 PANEL_KEYS: Final = frozenset(
     {"slug", "name", "theme", "auth_mode", "allowed_cidrs", "settings", "main", "advanced"}
 )
-PLACEMENT_KEYS: Final = frozenset({"control", "max_level", "mute", "label_override"})
+PLACEMENT_KEYS: Final = frozenset({"control", "max_level", "mute", "label_override", "options"})
 
 HEADER: Final = (
     "# Site seed exported by automation-server. Import with:\n"
@@ -220,6 +223,10 @@ def _panel(raw: Any, index: int, errors: list[str]) -> dict[str, Any]:
             bad = set(item) - PLACEMENT_KEYS
             if bad:
                 errors.append(f"{where}: {section.value}[{position}] unknown keys {', '.join(sorted(bad))}")
+            if item.get("options") == []:  # omit the key to show every option
+                errors.append(
+                    f"{where}: {section.value}[{position}] options must list at least one option key"
+                )
             placements.append({**item, "section": section.value, "position": position})
     panel = {
         k: raw[k] for k in ("slug", "name", "theme", "auth_mode", "allowed_cidrs", "settings") if k in raw

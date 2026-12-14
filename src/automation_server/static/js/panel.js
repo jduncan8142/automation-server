@@ -488,8 +488,10 @@ export class PanelApp {
       for (const group of this.groups.get(id) ?? []) group.render(s, { broken });
       const busy = this.resending.has(id);
       for (const btn of this.doc.querySelectorAll(`[data-resend="${attrValue(id)}"]`)) {
-        // Re-send recovers a wrong *assumed* look; a confirmed one is never re-pulsed (it would toggle off)
-        btn.disabled = !up || typeof s.value !== 'string' || s.status === 'confirmed' || busy;
+        // Re-send recovers a wrong *assumed* look; a confirmed one is never re-pulsed (it would toggle off),
+        // and a look this placement does not show is never re-sent from here (the server refuses it)
+        const shown = (entry.options ?? []).some((o) => o.key === s.value);
+        btn.disabled = !up || typeof s.value !== 'string' || !shown || s.status === 'confirmed' || busy;
         btn.classList.toggle('is-pending', busy);
       }
       return;

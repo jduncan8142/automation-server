@@ -32,6 +32,21 @@ EXPECTED_TABLES = {
 }
 
 
+def v1_database(path: Path) -> Database:
+    """A database exactly as a v1 server left it: the current tables minus what later versions added
+    (v2: ``panel_controls.options``), stamped ``user_version = 1``."""
+    db = Database(path)
+    migrate(db, steps=[], target=1)
+    with db.connect() as conn:
+        conn.exec_driver_sql("ALTER TABLE panel_controls DROP COLUMN options")
+    return db
+
+
+def columns(path: Path, table: str) -> list[str]:
+    with closing(sqlite3.connect(path)) as conn:
+        return [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+
+
 def tables(path: Path) -> set[str]:
     with closing(sqlite3.connect(path)) as conn:
         return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -40,8 +55,8 @@ def tables(path: Path) -> set[str]:
 def test_fresh_database_gets_full_schema(tmp_path: Path) -> None:
     db = Database(tmp_path / "app.db")
     result = db.migrate(backup_dir=tmp_path / "backups")
-    assert result.created and result.to_version == SCHEMA_VERSION == 1
-    assert db.user_version() == 1
+    assert result.created and result.to_version == SCHEMA_VERSION == 2
+    assert db.user_version() == 2
     assert tables(db.path) >= EXPECTED_TABLES
     assert db.pragma("journal_mode") == "wal"
     assert db.pragma("foreign_keys") == 1
@@ -60,7 +75,7 @@ def test_reopen_is_a_noop(tmp_path: Path) -> None:
     db.close()
     again = Database(tmp_path / "app.db")
     result = again.migrate(backup_dir=tmp_path / "backups")
-    assert not result.changed and result.from_version == 1
+    assert not result.changed and result.from_version == 2
     again.close()
 
 
@@ -76,8 +91,7 @@ def test_refuses_newer_schema(tmp_path: Path) -> None:
 
 
 def test_upgrade_backs_up_then_applies_steps_in_one_transaction(tmp_path: Path) -> None:
-    db = Database(tmp_path / "app.db")
-    db.migrate()
+    db = v1_database(tmp_path / "app.db")
     with db.connect() as conn:
         conn.exec_driver_sql("INSERT INTO settings (key, value, updated_at) VALUES ('k', '1', 'now')")
 
@@ -99,8 +113,7 @@ def test_upgrade_backs_up_then_applies_steps_in_one_transaction(tmp_path: Path) 
 
 
 def test_failed_step_rolls_back(tmp_path: Path) -> None:
-    db = Database(tmp_path / "app.db")
-    db.migrate()
+    db = v1_database(tmp_path / "app.db")
 
     def good(conn) -> None:  # type: ignore[no-untyped-def]
         conn.exec_driver_sql("CREATE TABLE scratch (x INTEGER)")
@@ -112,6 +125,46 @@ def test_failed_step_rolls_back(tmp_path: Path) -> None:
         migrate(db, steps=[(2, good), (3, bad)], target=3)
     assert db.user_version() == 1
     assert "scratch" not in tables(db.path)  # DDL rolled back too
+    db.close()
+
+
+def test_v2_adds_the_placement_look_filter_column(tmp_path: Path) -> None:
+    """A v1 database (before issue #13) upgrades in place: placements keep their rows and read back
+    with no look filter (NULL = every option)."""
+    from automation_server.core.model import Control, ControlKind, Option, Panel, Placement, SiteConfig
+    from automation_server.db.repo import Repo
+
+    db = v1_database(tmp_path / "app.db")
+    assert "options" not in columns(db.path, "panel_controls")
+    with db.connect() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO controls (id, kind, label, params, created_at, updated_at) "
+            "VALUES ('room.lights', 'scene_group', 'Lights', '{}', 'now', 'now')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO panels (slug, name, theme, allowed_cidrs, settings, created_at, updated_at) "
+            "VALUES ('main', 'Main', 'dark', '[]', '{}', 'now', 'now')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO panel_controls (panel_id, control_id, section, position) "
+            "VALUES ((SELECT id FROM panels WHERE slug = 'main'), 'room.lights', 'main', 0)"
+        )
+    result = db.migrate(backup_dir=tmp_path / "backups")
+    assert (result.from_version, result.to_version) == (1, 2) and result.backup_path is not None
+    assert "options" in columns(db.path, "panel_controls")
+    assert "options" not in columns(result.backup_path, "panel_controls")
+    repo = Repo(db)
+    (panel,) = repo.load_site().panels
+    assert panel.placements == (Placement(control="room.lights"),)
+    looks = (Option(key="a", label="A"), Option(key="b", label="B"))
+    site = SiteConfig(
+        controls=(Control(id="room.lights", kind=ControlKind.SCENE_GROUP, label="Lights", options=looks),),
+        panels=(
+            Panel(slug="main", name="Main", placements=(Placement(control="room.lights", options=("b",)),)),
+        ),
+    )
+    repo.replace_site(site)
+    assert repo.load_site().panels[0].placements[0].options == ("b",)
     db.close()
 
 

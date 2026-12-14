@@ -187,6 +187,34 @@ def test_advanced_page_renders_tabs_strips_and_panel_tab(make_settings: Callable
         assert ' style="' not in page
 
 
+def test_advanced_page_shows_its_own_look_filter(make_settings: Callable[..., Settings]) -> None:
+    """The advanced placement has its own filter: a main-only filter leaves every look here, and an
+    advanced filter hides looks from the advanced tiles, model and Re-send."""
+    with kiosk_client(make_settings) as client:
+        svc = svc_of(client)
+        panel = svc.repo.get_panel("main")
+        assert panel is not None
+
+        def show(main: tuple[str, ...] | None, advanced: tuple[str, ...] | None) -> None:
+            wanted = {Section.MAIN: main, Section.ADVANCED: advanced}
+            placements = tuple(
+                p.model_copy(update={"options": wanted[p.section]}) if p.control == "room.lights" else p
+                for p in panel.placements
+            )
+            svc.repo.upsert_panel(panel.model_copy(update={"placements": placements}))
+            client.portal.call(svc.controls.reload)  # type: ignore[union-attr]
+
+        show(("full", "off"), None)
+        pair(client)
+        elevate(client)
+        page = _advanced(client).text
+        assert re.findall(r'data-option="([^"]+)"', page) == ["full", "half", "presentation", "off"]
+        show(None, ("full", "half"))
+        page = _advanced(client).text
+        assert re.findall(r'data-option="([^"]+)"', page) == ["full", "half"] and "Presentation" not in page
+        assert [o["key"] for o in model_of(page)["controls"]["room.lights"]["options"]] == ["full", "half"]
+
+
 def test_device_warnings_show_unhealthy_devices(make_settings: Callable[..., Settings]) -> None:
     with kiosk_client(make_settings) as client:
         svc = svc_of(client)

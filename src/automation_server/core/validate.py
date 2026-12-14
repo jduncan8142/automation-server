@@ -14,7 +14,8 @@ binding devices and placement controls exist, ``max_level`` is in 0..1):
 
 - :meth:`SiteConfig.shape_issues`: scene_group options, a command binding per option (or per
   level/mute control), mute pairings that point at a mute control, ``max_level`` only on levels,
-  ``reassert_on`` devices that do not exist;
+  ``reassert_on`` devices that do not exist, and a placement's look filter (``options``) that is set on
+  a non-scene_group or lists unknown keys (warning ``placement_options``);
 - per device: its driver kind is registered (``unknown_driver``), its config validates against the
   driver's ``config_model`` (``bad_config``) and its secret resolves (``secret_missing`` — a *warning*,
   because secrets are provisioned per box, often after the seed is imported; at runtime the device then

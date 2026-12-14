@@ -351,6 +351,30 @@ class Placement(_Model):
     mute: ControlId | None = None
     """Paired mute control shown under the fader."""
     label_override: Label | None = None
+    options: tuple[OptionKey, ...] | None = None
+    """``scene_group`` only: the option keys ("looks") this placement shows and lets panel actors
+    select (``None`` = all of them). Duplicates are dropped silently. Keys the control does not have
+    are ignored, and when none of the listed keys exists the placement shows **all** options (both
+    reported as the ``placement_options`` warning by :meth:`SiteConfig.shape_issues`): a stale filter
+    after an option was renamed must not leave a panel with an empty tile grid. The control's own
+    ``options`` are never filtered, so selecting a shown look still stops a hidden one."""
+
+    @field_validator("options")
+    @classmethod
+    def _dedupe_options(cls, options: tuple[str, ...] | None) -> tuple[str, ...] | None:
+        return None if options is None else tuple(dict.fromkeys(options))
+
+    def shown_options(self, control: Control) -> tuple[Option, ...]:
+        """The options of ``control`` this placement shows, in the control's order (see ``options``)."""
+        if self.options is None or control.kind is not ControlKind.SCENE_GROUP:
+            return control.options
+        wanted = set(self.options)
+        return tuple(o for o in control.options if o.key in wanted) or control.options
+
+    def option_filter(self, control: Control) -> frozenset[str] | None:
+        """The option keys a panel actor may select through this placement; None = every option."""
+        shown = self.shown_options(control)
+        return None if len(shown) == len(control.options) else frozenset(o.key for o in shown)
 
 
 class Panel(_Model):
@@ -516,7 +540,29 @@ class SiteConfig(_Model):
                             panel_slug=panel.slug,
                         )
                     )
+                if p.options is not None and placed is not None:
+                    issues.extend(_placement_option_issues(panel.slug, p, placed))
         return issues
+
+
+def _placement_option_issues(slug: str, placement: Placement, control: Control) -> list[Issue]:
+    """``placement_options`` warnings for one placement's look filter (never an error: a stale filter
+    must not mark the control broken on every panel or block a seed import)."""
+    where = f"panel {slug!r}: {placement.section.value} placement of {control.id!r}"
+
+    def warn(message: str) -> Issue:
+        return Issue(Severity.WARNING, "placement_options", f"{where} {message}", panel_slug=slug)
+
+    if control.kind is not ControlKind.SCENE_GROUP:
+        return [warn("lists options, but only a scene_group has options (ignored)")]
+    known = {o.key for o in control.options}
+    unknown = [key for key in placement.options or () if key not in known]
+    issues: list[Issue] = []
+    if unknown:
+        issues.append(warn(f"lists unknown options {', '.join(map(repr, unknown))} (ignored)"))
+    if len(unknown) == len(placement.options or ()):
+        issues.append(warn("shows no existing option, so it shows all of them"))
+    return issues
 
 
 def _require_unique(values: Iterable[str], what: str) -> None:

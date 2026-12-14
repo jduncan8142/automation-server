@@ -7,7 +7,10 @@ Markup contracts read by the kiosk scripts (``static/js/panel.js`` and friends):
   ``.tiles[data-count]``; ``data-hold="800"`` for ``confirm = "hold"`` options (``tiles.js`` draws
   the hold ring through ``--hold``). State classes ``is-active``/``is-assumed``/``is-pending``/
   ``is-error``/``is-unavailable``; the state line is ``[data-tile-state]`` (``data-idle`` holds the
-  idle text, e.g. "Press and hold").
+  idle text, e.g. "Press and hold"). Only the placement's looks are rendered
+  (:meth:`~automation_server.core.model.Placement.shown_options`; hidden labels and keys never reach
+  the page or the model). When the active look is not one of them, the group's ``[data-other-look]``
+  note ("Another look is active") is shown and no tile is active.
 - **Faders** are the shared custom slider (``web.components.slider.Slider``: ``role="slider"``,
   relative drag, keyboard, never a native range input) with the viewer's *effective* cap
   (``min(placement.max_level, hard_max)``). ``panel.js`` listens for ``slider:input`` and pushes
@@ -71,6 +74,7 @@ from automation_server.web.components.slider import (
 
 __all__ = [
     "HOLD_MS",
+    "OTHER_LOOK_TEXT",
     "TAKES_COMMANDS",
     "ChannelStrip",
     "EmptyPanel",
@@ -98,6 +102,7 @@ __all__ = [
     "json_block",
     "json_data",
     "offline_label",
+    "other_look_active",
     "panel_device_ids",
     "panel_model",
     "placed_controls",
@@ -398,6 +403,19 @@ def tile_state(option: Option, state: ControlState, *, available: bool, broken: 
     return "", "Press and hold" if option.confirm is ConfirmMode.HOLD else ""
 
 
+OTHER_LOOK_TEXT: Final = "Another look is active"
+"""The scene group note when the active look is one this placement does not show (mirrors tiles.js)."""
+
+
+def other_look_active(shown: Iterable[str], state: ControlState, *, available: bool, broken: bool) -> bool:
+    """True when the control's live value (PENDING/CONFIRMED/ASSUMED) is a look outside ``shown``, the
+    option keys this placement renders (mirrors ``otherLookActive`` in tiles.js)."""
+    if broken or not available or not isinstance(state.value, str):
+        return False
+    live = state.status in (Status.PENDING, Status.CONFIRMED, Status.ASSUMED)
+    return live and state.value not in set(shown)
+
+
 def _hold_ring() -> Any:
     return Svg(
         Circle(cx="35", cy="35", r="33", pathLength="100"),
@@ -463,9 +481,12 @@ def SceneTiles(
     unavailable_text: str = "Offline",
     resend: bool = False,
 ) -> Any:
-    """A scene group: heading (with "Re-send" on the advanced page) and its tile grid."""
+    """A scene group: heading (with "Re-send" on the advanced page) and its tile grid of the looks
+    ``placement`` shows, with the "Another look is active" note (hidden unless it applies)."""
     current = state or _UNKNOWN_STATE
     up = current.available if available is None else available
+    options = placement.shown_options(control)
+    other = other_look_active((o.key for o in options), current, available=up, broken=broken)
     heading_id = dom_id("h", control.id)
     head_tools: Any = ""
     if resend:
@@ -479,22 +500,34 @@ def SceneTiles(
             disabled=broken
             or not up
             or not isinstance(current.value, str)
-            or current.status is Status.CONFIRMED,
+            or current.status is Status.CONFIRMED
+            # the server refuses to re-send a look this placement does not show
+            or current.value not in {o.key for o in options},
             title="Send the active scene to the lighting again (when it is not confirmed)",
         )
     return Section(
         Div(
-            H2(label or placement.label_override or control.label, id=heading_id), head_tools, cls="sec-head"
+            H2(label or placement.label_override or control.label, id=heading_id),
+            P(
+                Icon("info"),
+                Span(OTHER_LOOK_TEXT),
+                cls="tiles-note",
+                role="status",
+                data_other_look=True,
+                hidden=not other,
+            ),
+            head_tools,
+            cls="sec-head",
         ),
         Div(
             *(
                 Tile(control, option, current, available=up, broken=broken, unavailable_text=unavailable_text)
-                for option in control.options
+                for option in options
             ),
             cls="tiles",
             role="group",
             aria_labelledby=heading_id,
-            data_count=str(len(control.options)),
+            data_count=str(len(options)),
         ),
         cls="scenes",
         aria_labelledby=heading_id,
@@ -836,7 +869,11 @@ def _state_dict(state: ControlState, *, broken: bool = False) -> dict[str, Any]:
     }
 
 
-def _control_entry(site: SiteConfig, control: Control, broken: Mapping[str, str]) -> dict[str, Any]:
+def _control_entry(
+    site: SiteConfig, control: Control, broken: Mapping[str, str], placement: Placement | None = None
+) -> dict[str, Any]:
+    """One ``controls`` entry of the panel model; a scene group lists only the looks ``placement``
+    shows (every look without one)."""
     entry: dict[str, Any] = {
         "kind": control.kind.value,
         "label": control.label,
@@ -847,7 +884,7 @@ def _control_entry(site: SiteConfig, control: Control, broken: Mapping[str, str]
     if control.kind is ControlKind.SCENE_GROUP:
         entry["options"] = [
             {"key": o.key, "label": o.label, "icon": o.icon, "confirm": o.confirm.value}
-            for o in control.options
+            for o in (placement.shown_options(control) if placement is not None else control.options)
         ]
     elif control.kind is ControlKind.LEVEL:
         entry["display"] = control.params.display.value
@@ -882,7 +919,7 @@ def panel_model(
     controls: dict[str, Any] = {}
     placements = []
     for item in items:
-        controls[item.control.id] = _control_entry(site, item.control, broken)
+        controls[item.control.id] = _control_entry(site, item.control, broken, item.placement)
         if item.mute is not None:
             controls[item.mute.id] = _control_entry(site, item.mute, broken)
         placements.append(

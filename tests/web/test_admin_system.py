@@ -31,6 +31,7 @@ from tests.web.test_admin_system_support import (
 
 from automation_server.core.model import Device, SiteConfig
 from automation_server.db import seed
+from automation_server.db.migrations import SCHEMA_VERSION
 from automation_server.web.pages.admin._system.seed_diff import diff_sites, fingerprint
 from automation_server.web.pages.admin.system import bytes_text
 
@@ -96,7 +97,8 @@ def test_page_shows_the_facts(client: TestClient, settings: Any) -> None:
     assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
     html = response.text
     for needle in (
-        str(settings.data_dir), "app.db", "Schema v1", "Python", "sim", "SimDriver", "Built-in",
+        str(settings.data_dir), "app.db", f"Schema v{SCHEMA_VERSION}", "Python", "sim", "SimDriver",
+        "Built-in",
         "No problems found", "Download backup", "Export seed", "Import a seed", 'id="drivers-card"',
         'id="validation-card"', 'action="/admin/system/backup"', 'hx-encoding="multipart/form-data"',
         'id="seed-text"', "Check stored config",
@@ -136,7 +138,9 @@ def test_backup_is_a_valid_sqlite_file_and_audited(client: TestClient, settings:
     assert not list(settings.data_dir.glob(".backup-download-*"))  # the temp copy is gone
     row = audit_rows(client, action="backup_downloaded")[0]
     assert (
-        row.actor_id == "ada" and row.detail["bytes"] == len(response.content) and row.detail["schema"] == 1
+        row.actor_id == "ada"
+        and row.detail["bytes"] == len(response.content)
+        and row.detail["schema"] == SCHEMA_VERSION
     )
 
 
@@ -458,6 +462,24 @@ def test_seed_diff_identities() -> None:
     assert diff.counts() == {"added": 0, "changed": 1, "removed": 1} and not diff.empty
     assert diff_sites(old, old).empty
     assert fingerprint(old) != fingerprint(new) and len(fingerprint(old)) == 32
+
+
+def test_seed_diff_shows_a_changed_look_filter() -> None:
+    """A placement's ``options`` (issue #13) is part of the section layout the diff compares."""
+    site = seed.parse_seed_text(DEMO_SEED)
+    panel = site.panels[0]
+    filtered = panel.model_copy(
+        update={
+            "placements": tuple(
+                p.model_copy(update={"options": ("full",)}) if p.control == "room.lights" else p
+                for p in panel.placements
+            )
+        }
+    )
+    diff = diff_sites(site, site.model_copy(update={"panels": (filtered,)}))
+    assert [(c.kind, c.ident, c.fields) for c in diff.panels] == [
+        ("changed", "main", ("main layout", "advanced layout"))
+    ]
 
 
 def test_bytes_text() -> None:

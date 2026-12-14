@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { HOLD_MS, TAP_GUARD_MS, TapGuard, TileGroup, isRepeatTap, tileView } from '../../src/automation_server/static/js/tiles.js';
+import { HOLD_MS, TAP_GUARD_MS, TapGuard, TileGroup, isRepeatTap, otherLookActive, tileView } from '../../src/automation_server/static/js/tiles.js';
 import { Clock, FakeDocument, h, keyEvent, pointer } from './kiosk_fakes.mjs';
 
 function makeGroup({ hold = false, timers = new Clock() } = {}) {
@@ -132,4 +132,41 @@ test('TapGuard allows one activation per element per window', () => {
   assert.equal(guard.allow(b), true);
   now = 600;
   assert.equal(guard.allow(a), true);
+});
+
+test('otherLookActive: a live look outside the shown tiles (mirrors other_look_active)', () => {
+  const keys = ['full', 'off'];
+  assert.equal(otherLookActive(keys, { value: 'half', status: 'confirmed', available: true }), true);
+  assert.equal(otherLookActive(keys, { value: 'half', status: 'pending', available: true }), true);
+  assert.equal(otherLookActive(keys, { value: 'half', status: 'assumed' }), true);
+  assert.equal(otherLookActive(keys, { value: 'full', status: 'confirmed', available: true }), false);
+  assert.equal(otherLookActive(keys, { value: 'half', status: 'error', available: true }), false);
+  assert.equal(otherLookActive(keys, { value: null, status: 'unknown', available: true }), false);
+  assert.equal(otherLookActive(keys, { value: 'half', status: 'confirmed', available: false }), false);
+  assert.equal(otherLookActive(keys, { value: 'half', status: 'confirmed' }, { broken: true }), false);
+});
+
+test('a hidden active look shows the group note, lights no tile, and any tile still selects', () => {
+  const doc = new FakeDocument();
+  const tile = (key, label) =>
+    h(doc, 'button', { class: 'tile', 'data-tile': true, 'data-control': 'room.lights', 'data-option': key, 'aria-pressed': 'false' },
+      h(doc, 'span', { class: 'tile-label' }, label),
+      h(doc, 'span', { class: 'tile-state', 'data-tile-state': true }));
+  const note = h(doc, 'p', { class: 'tiles-note', 'data-other-look': true, hidden: '' }, 'Another look is active');
+  const root = h(doc, 'section', { 'data-scene-group': 'room.lights' }, note, h(doc, 'div', { class: 'tiles' }, tile('full', 'Full'), tile('off', 'Off')));
+  doc.body.append(root);
+  const selected = [];
+  const group = new TileGroup(root, { onSelect: (key) => selected.push(key), timers: new Clock() });
+  group.render({ value: 'half', status: 'confirmed', available: true });
+  assert.equal(note.hidden, false);
+  for (const key of ['full', 'off']) {
+    assert.equal(group.tile(key).getAttribute('aria-pressed'), 'false');
+    assert.ok(!group.tile(key).classList.contains('is-active'));
+  }
+  group.tile('full').click();
+  assert.deepEqual(selected, ['full']);
+  group.render({ value: 'full', status: 'pending' });
+  assert.equal(note.hidden, true);
+  group.render({ value: 'half', status: 'confirmed', available: false });
+  assert.equal(note.hidden, true, 'offline: the tiles say so instead');
 });

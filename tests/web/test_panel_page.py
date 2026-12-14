@@ -266,3 +266,49 @@ def test_unavailable_level_cards_say_why(make_settings: Callable[..., Settings])
         page = _get(client).text
         note = re.search(r'<span data-offline-note class="unavail-note">.*?<span>([^<]*)</span>', page, re.S)
         assert note and note.group(1) == "Sound offline"  # shown by CSS while the card is unavailable
+
+
+# --------------------------------------------------------------------------- look filter (issue #13)
+def _filter_main_lights(client: TestClient, *keys: str) -> None:
+    """Show only ``keys`` of the demo lights on the main section (the advanced placement keeps all)."""
+    svc = svc_of(client)
+    panel = svc.repo.get_panel("main")
+    assert panel is not None
+    placements = tuple(
+        p.model_copy(update={"options": keys})
+        if p.control == "room.lights" and p.section.value == "main"
+        else p
+        for p in panel.placements
+    )
+    svc.repo.upsert_panel(panel.model_copy(update={"placements": placements}))
+    client.portal.call(svc.controls.reload)  # type: ignore[union-attr]
+
+
+def test_main_page_renders_only_the_placement_looks(make_settings: Callable[..., Settings]) -> None:
+    """Hidden looks never reach the main page: no tile, no label, no key in the HTML or the model."""
+    from automation_server.core.controls import Actor
+
+    with kiosk_client(make_settings) as client:
+        _filter_main_lights(client, "off", "full")
+        pair(client)
+        page = _get(client).text
+        assert re.findall(r'data-option="([^"]+)"', page) == ["full", "off"]  # the control's order
+        assert 'data-count="2"' in page
+        assert "Half Room" not in page and 'data-option="half"' not in page
+        assert 'data-option="presentation"' not in page and ">Presentation<" not in page
+        model = model_of(page)
+        assert [o["key"] for o in model["controls"]["room.lights"]["options"]] == ["full", "off"]
+        note = re.search(r"<p[^>]*\bdata-other-look\b[^>]*>", page)
+        assert note and " hidden" in note.group(0) and "Another look is active" in page
+        # a hidden look chosen elsewhere: the real key in the state, a group note, no tile active
+        svc = svc_of(client)
+        result = client.portal.call(svc.controls.command, Actor.system(), "room.lights", "select", "half")
+        assert result.ok
+        page = _get(client).text
+        note = re.search(r"<p[^>]*\bdata-other-look\b[^>]*>", page)
+        assert note and " hidden" not in note.group(0)
+        assert (
+            'aria-pressed="true"'
+            not in page.split('data-scene-group="room.lights"')[1].split("</section>")[0]
+        )
+        assert model_of(page)["state"]["room.lights"]["value"] == "half"

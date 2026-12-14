@@ -126,6 +126,23 @@ def _placements(site: SiteConfig, control_id: str) -> list[tuple[str, str, str]]
     return found
 
 
+def _stale_look_panels(site: SiteConfig, old: Control | None, new: Control) -> list[str]:
+    """Names of the panels whose look filter (a placement's ``options``) of this control lists an option
+    key the save renames or removes. The save goes ahead (the placement ignores the missing key, or
+    shows every look when none is left); the admin is told to update those layouts."""
+    if old is None:
+        return []
+    gone = {o.key for o in old.options} - {o.key for o in new.options}
+    return sorted(
+        {
+            panel.name
+            for panel in site.panels
+            for p in panel.placements
+            if p.control == new.id and p.options is not None and gone & set(p.options)
+        }
+    )
+
+
 def _hints(svc: Any, draft: ControlDraft, devices: Sequence[Device]) -> dict[str, str]:
     by_id = {d.id: d for d in devices}
     address_kind = ADDRESS_KIND[draft.control_kind]
@@ -468,6 +485,7 @@ async def _save(req: Request, user: Any, *, control_id: str | None) -> Any:
         i for i in report.errors if (i.code, i.message) in report_signature(report.errors) - before_errors
     )
     errors = [i for i in issues if i.severity is Severity.ERROR]
+    stale = _stale_look_panels(site, existing, control)
     if introduced:
         first = introduced[0]
         where = f" on {first.panel_slug}" if first.panel_slug and not first.control_id else ""
@@ -475,6 +493,12 @@ async def _save(req: Request, user: Any, *, control_id: str | None) -> Any:
         kind = "warning"
     elif errors:
         message, kind = f"Saved · needs setup: {errors[0].message.removeprefix(f'{control.id}: ')}", "warning"
+    elif stale:
+        message = (
+            f"Saved · a renamed or removed look was shown on {', '.join(stale)}: "
+            "check the looks shown in that layout"
+        )
+        kind = "warning"
     else:
         message, kind = "Control saved · panels updated", "success"
     return (

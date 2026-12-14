@@ -61,6 +61,9 @@ The seed's `function:<name>` feedback bindings must match these names exactly
    re-sends the look that is already active (two people tapping "Full" send one pulse). If the panel's
    idea of the active look is wrong (someone changed it at the desk and there is no read-back), use
    **Re-send** on the advanced page or the admin dashboard.
+6. Panels that show only some looks (a placement's `options`, the "looks shown" boxes in the layout
+   editor) still need **every** look's button in the same Solo Frame, hidden ones included: over OSC the
+   Solo Frame is what turns the old look off. Keep all of a room's looks in one scene group control.
 
 **UNVERIFIED:** the pulse on a Toggle button inside a Solo Frame on your `.qxw`, and slider "values
 catching" ignoring input. Test both.

@@ -26,6 +26,14 @@ absolute values). A placement reaches a control through its ``mute`` pairing onl
 really is a mute (a mis-typed pairing, reported as ``mute_pairing_kind``, grants nothing and routes
 nothing).
 
+**Look filter.** A scene group placement's ``options``
+(:meth:`~automation_server.core.model.Placement.option_filter`) limits which looks a panel actor may
+``select``/``force_select`` through it, and which shown look it may re-send; anything else is refused
+(``forbidden``, "Not available here"). The placement it applies is the
+one the cap comes from (advanced when elevated). The system and users/API callers with
+``controls.operate`` reach every look. The control's own ``options`` are never filtered: the exclusivity
+group (``_plan``) is still built from every look, so a look selected on the main page stops a hidden one.
+
 **hard_max is absolute.** Every level that reaches a driver is clamped to the control's current
 ``hard_max`` — commands, re-sends, ``reassert_on`` and remembered ``control_memory`` values (also when
 they are shown ASSUMED after a restart), even when ``hard_max`` was lowered after the value was set.
@@ -152,6 +160,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ALREADY_CONFIRMED",
+    "HIDDEN_OPTION",
     "RESYNC_COOLDOWN_S",
     "Actor",
     "ActorKind",
@@ -288,6 +297,13 @@ class _Access:
     """Panel actors: apply :func:`~automation_server.core.mapping.apply_cap`."""
     advanced: bool
     """May ``force_select`` / re-send (advanced section, or a user with ``controls.operate``)."""
+    options: frozenset[str] | None = None
+    """Scene groups: the option keys this actor may select (the look filter of the placement it
+    operates, :meth:`~automation_server.core.model.Placement.option_filter`); None = every option."""
+
+    def allows(self, value: object) -> bool:
+        """False for a scene option key outside :attr:`options` (anything else is for ``_parse``)."""
+        return self.options is None or not isinstance(value, str) or value in self.options
 
 
 class _Toggle(enum.Enum):
@@ -328,6 +344,10 @@ SendPlan = list[tuple[str, Callable[[], Coroutine[Any, Any, None]]]]
 def _fail(code: CommandCode, error: str, state: ControlState | None = None) -> CommandResult:
     return CommandResult(ok=False, error=error, code=code, state=state)
 
+
+HIDDEN_OPTION: Final = "Not available here"
+"""The ``error`` of a refused select (or re-send) of a look the actor's placement does not show."""
+_SELECTS: Final = frozenset({CommandOp.SELECT, CommandOp.FORCE_SELECT})
 
 ALREADY_CONFIRMED: Final = "Already active (confirmed by the device)"
 """The ``error`` text of a refused scene re-send (``ok`` and ``noop`` are True; nothing was sent)."""
@@ -747,6 +767,8 @@ class ControlService:
             return _fail("forbidden", "Re-send needs the advanced page")
         if op is CommandOp.TOGGLE and actor.kind is ActorKind.PANEL:
             return _fail("invalid", "Panels send absolute values")
+        if op in _SELECTS and not access.allows(value):  # a look hidden from this placement
+            return _fail("forbidden", HIDDEN_OPTION)
         target = self._parse(control, op, value)
         if target is None:
             return _fail("invalid", f"Invalid {op.value} for {control.label}")
@@ -759,6 +781,9 @@ class ControlService:
         access = self._access(actor, control)
         if access is None or not access.advanced:
             return _fail("forbidden", "Re-send needs the advanced page")
+        shown = self.store.get(control_id)
+        if control.kind is ControlKind.SCENE_GROUP and shown is not None and not access.allows(shown.value):
+            return _fail("forbidden", HIDDEN_OPTION, shown)
         return control, access
 
     async def _locked_command(
@@ -917,9 +942,12 @@ class ControlService:
         if placement is None:
             return None
         cap = control.params.hard_max
-        if placement.control == control.id and placement.max_level is not None:
-            cap = min(cap, placement.max_level)
-        return _Access(cap, capped=True, advanced=advanced)
+        options: frozenset[str] | None = None
+        if placement.control == control.id:  # not through a mute pairing
+            if placement.max_level is not None:
+                cap = min(cap, placement.max_level)
+            options = placement.option_filter(control)
+        return _Access(cap, capped=True, advanced=advanced, options=options)
 
     @staticmethod
     def _cap_level(access: _Access, control: Control, value: float, state: ControlState) -> float:

@@ -133,7 +133,7 @@ slug = "gym"                    # URL: /panel/gym
 name = "Gym"
 theme = "dark"                  # kiosk theme: dark | light | system (§10.2)
 main = [
-  { control = "gym.lights" },
+  { control = "gym.lights" },               # add options = ["key", ...] to show only some looks here
   { control = "gym.volume", mute = "gym.mute", max_level = 0.75 },   # 0.75 -> step 767 = -0.01 dB
 ]
 advanced = [

@@ -327,6 +327,18 @@ test('Re-send sends one force_select per tap and stays disabled until its ack', 
   assert.match(toasts.at(-1).message ?? toasts.at(-1).text ?? '', /already on/);
 });
 
+test('Re-send stays disabled while a look this placement does not show is active', () => {
+  const extra = (doc) => {
+    doc.body.append(h(doc, 'button', { class: 'btn btn-resend', 'data-resend': 'room.lights' }, 'Re-send'));
+  };
+  const { app, doc } = page('advanced', { extra });
+  const btn = doc.querySelector('[data-resend]');
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'half', status: 'assumed', available: true, seq: 11 });
+  assert.equal(btn.disabled, true, 'the server would refuse it (forbidden)');
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'assumed', available: true, seq: 12 });
+  assert.equal(btn.disabled, false);
+});
+
 test('server values go only to the fader on screen, never to its hidden twin', () => {
   let twin;
   const twinUpdates = [];

@@ -587,6 +587,45 @@ def test_a_forced_save_reports_the_panel_problems_it_caused(admin: TestClient) -
     assert "main" in toast["message"]
 
 
+def test_renaming_a_look_a_panel_shows_warns_but_saves(admin: TestClient) -> None:
+    """Issue #13: a placement's look filter refers to option keys; renaming or removing one of them is
+    allowed (the placement ignores the missing key) but the toast names the panels to check."""
+    svc = svc_of(admin)
+    panel = svc.repo.get_panel("main")
+    assert panel is not None
+    placements = tuple(
+        p.model_copy(update={"options": ("full", "off")}) if p.control == "room.lights" else p
+        for p in panel.placements
+    )
+    svc.repo.upsert_panel(panel.model_copy(update={"placements": placements}))
+    admin.portal.call(svc.controls.reload)  # type: ignore[union-attr]
+    lights = svc.repo.get_control("room.lights")
+    assert lights is not None
+    data = {"kind": "scene_group", "label": "Lights", "icon": "", "opt-count": str(len(lights.options))}
+    for i, o in enumerate(lights.options):
+        key = "dark" if o.key == "off" else o.key
+        data |= {
+            f"opt-{i}-key": key,
+            f"opt-{i}-label": o.label,
+            f"opt-{i}-icon": o.icon or "",
+            f"opt-{i}-confirm": o.confirm.value,
+            f"opt-{i}-b-count": "1",
+            f"opt-{i}-b-0-device": o.bindings[0].device,
+            f"opt-{i}-b-0-address": o.bindings[0].address,
+            f"opt-{i}-b-0-role": o.bindings[0].role.value,
+        }
+    response = admin.post("/admin/controls/room.lights", data=data, headers=HX)
+    toast = json.loads(response.headers["hx-trigger"])["toast"]
+    assert toast["kind"] == "warning" and "Main Room" in toast["message"], toast
+    assert "renamed or removed look" in toast["message"]
+    assert [o.key for o in svc.repo.get_control("room.lights").options][-1] == "dark"  # type: ignore[union-attr]
+    warnings = [i for i in svc.controls.report.warnings if i.code == "placement_options"]
+    assert warnings and warnings[0].panel_slug == "main"
+    assert "room.lights" not in svc.controls.broken()
+    layout = admin.get("/admin/panels/main").text
+    assert "unknown options &#x27;off&#x27;" in layout or "unknown options 'off'" in layout
+
+
 def test_list_and_status_show_an_offline_device(admin: TestClient) -> None:
     svc = svc_of(admin)
     svc.devices.get("audio").set_online(False)  # type: ignore[union-attr]

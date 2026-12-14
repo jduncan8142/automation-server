@@ -23,8 +23,11 @@ decisions: [`docs/adr/`](docs/adr/README.md).
 
 **Placement**
 : A control put on a panel section, with a position, an optional `max_level` **cap**, an optional paired
-  `mute` control and an optional label override. The same control can be placed on several panels and
-  in both sections with different caps.
+  `mute` control, an optional label override and, for a `scene_group`, an optional **look filter**
+  (`options`: the option keys shown there; none = all). The same control can be placed on several panels
+  and in both sections with different caps and filters, e.g. 4 everyday looks on `main` and all 12 on
+  `advanced`. Panels cannot select a look their placement hides, but choosing a shown look still stops a
+  hidden one. Never split one set of looks across two scene groups instead.
 
 **Admin console**
 : The signed-in pages under `/admin` (dashboard, panels, controls, devices, users, security, audit,

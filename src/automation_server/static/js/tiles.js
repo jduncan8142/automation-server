@@ -17,6 +17,10 @@
  *   motion); letting go early shows "Hold a moment longer". Enter/Space work the same way.
  * - unavailable tiles (aria-disabled) ignore input.
  *
+ * A placement may show only some of the control's looks. When the live look is not one of the tiles
+ * (it was chosen elsewhere, e.g. on the advanced page), no tile is active and the group's
+ * `[data-other-look]` note ("Another look is active") is shown; tapping any tile selects as usual.
+ *
  * Pure helpers (tileView) are exported for tests; the DOM side only uses classList, dataset,
  * attributes, textContent and style.setProperty (CSP: no inline styles).
  */
@@ -51,6 +55,16 @@ export function tileView(key, state, { broken = false, offlineText = 'Offline', 
     }
   }
   return { classes: [], text: hold ? 'Press and hold' : '', pressed: false, disabled: false };
+}
+
+/**
+ * True when the live look (pending, confirmed or assumed) is none of `keys`, the looks this group shows
+ * (mirrors controls.other_look_active in Python).
+ */
+export function otherLookActive(keys, state, { broken = false } = {}) {
+  const value = state?.value;
+  if (broken || state?.available === false || typeof value !== 'string') return false;
+  return LIVE_STATUSES.has(state?.status) && !keys.includes(value);
 }
 
 /** True when tapping `key` must not send anything (it is already active, pending or assumed). */
@@ -100,6 +114,7 @@ export class TileGroup {
     this.state = { value: null, status: 'unknown', available: true };
     this.guard = new TapGuard(TAP_GUARD_MS, () => this.timers.now());
     this.tiles = [...root.querySelectorAll('[data-tile]')].map((el) => this.#bind(el));
+    this.note = root.querySelector('[data-other-look]');
   }
 
   /** Show a control state ({value, status, available}). */
@@ -107,6 +122,10 @@ export class TileGroup {
     if (state) this.state = { ...this.state, ...state };
     if (broken !== undefined) this.broken = broken;
     for (const tile of this.tiles) this.#paint(tile);
+    if (this.note) {
+      const keys = this.tiles.map((t) => t.key);
+      this.note.hidden = !otherLookActive(keys, this.state, { broken: this.broken });
+    }
   }
 
   /** The tile element for an option key (or null). */

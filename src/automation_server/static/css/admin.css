@@ -541,6 +541,10 @@ html:has(.cfg .save-bar) { scroll-padding-bottom: 96px; }
 .cfg .place-opts .label { font-size: 12px; color: var(--text-muted); }
 .cfg .place-opts .input { min-height: 32px; padding-block: 5px; font-size: 13px; }
 .cfg .place-opts .input-suffix { font-size: 12px; }
+.cfg .place-looks { display: grid; gap: 4px; margin: 0; }
+.cfg .place-looks > legend { margin-bottom: 2px; }
+.cfg .place-looks .check-list { padding: 2px 0; }
+.cfg .place-looks .hint { font-size: 12px; color: var(--text-muted); }
 .cfg .add-row { margin-top: 10px; }
 @container (max-width: 440px) {
   .cfg .place-icon { display: none; }

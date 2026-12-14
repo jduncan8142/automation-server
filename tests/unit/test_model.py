@@ -188,6 +188,41 @@ def test_placement_defaults() -> None:
     assert p.section is Section.MAIN and p.position == 0 and p.max_level is None
 
 
+def test_placement_look_filter() -> None:
+    """``options`` limits a scene group placement's looks; duplicates are dropped, unknown keys ignored,
+    and a filter with nothing left shows every look (never an empty grid)."""
+    site = SiteConfig.model_validate(site_data())
+    lights = site.control("gym.lights")
+    assert lights is not None
+    assert Placement(control="gym.lights", options=("off", "full", "off")).options == ("off", "full")
+    assert Placement(control="gym.lights").option_filter(lights) is None
+    only_off = Placement(control="gym.lights", options=("off", "ghost"))
+    assert [o.key for o in only_off.shown_options(lights)] == ["off"]
+    assert only_off.option_filter(lights) == frozenset({"off"})
+    both = Placement(control="gym.lights", options=("off", "full"))
+    assert [o.key for o in both.shown_options(lights)] == ["full", "off"]  # the control's order
+    assert both.option_filter(lights) is None  # every look shown = no restriction
+    stale = Placement(control="gym.lights", options=("ghost",))
+    assert stale.shown_options(lights) == lights.options and stale.option_filter(lights) is None
+
+
+def test_placement_look_filter_issues_are_warnings_for_the_panel() -> None:
+    data = site_data()
+    placements = data["panels"][0]["placements"]
+    placements[0]["options"] = ["off", "ghost"]  # an unknown key
+    placements[1]["options"] = ["full"]  # a look filter on a level
+    placements.append({"control": "gym.lights", "section": "advanced", "options": ["gone"]})
+    site = SiteConfig.model_validate(data)
+    issues = [i for i in site.shape_issues() if i.code == "placement_options"]
+    assert issues and all(i.severity is Severity.WARNING for i in issues)
+    assert all(i.panel_slug == "gym" and i.control_id is None for i in issues)
+    messages = " | ".join(i.message for i in issues)
+    assert "unknown options 'ghost'" in messages
+    assert "only a scene_group has options" in messages
+    assert "shows no existing option, so it shows all of them" in messages
+    assert not [i for i in site.shape_issues() if i.severity is Severity.ERROR]
+
+
 def test_slug_helper() -> None:
     assert is_valid_slug("gym") and is_valid_slug("gym-north")
     assert not is_valid_slug("") and not is_valid_slug("-gym") and not is_valid_slug("Gym")
