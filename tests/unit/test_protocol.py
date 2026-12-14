@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from automation_server.core.model import CommandOp, Section, Theme
-from automation_server.core.state import ControlState, Status
+from automation_server.core.state import ControlState, LookIssue, LookNote, Status
 from automation_server.drivers.base import DeviceHealth, Health
 from automation_server.live.protocol import (
     MAX_CLIENT_MESSAGE_BYTES,
@@ -105,7 +105,17 @@ def test_state_and_snapshot_builders() -> None:
         "origin": "c42",
         "seq": 9,
         "error": None,
+        "other": False,
+        "mixed": False,
     }
+    # a panel view of a hidden live look: the sentinel, never the key; a mixed ERROR says so
+    hidden = ControlState(value=None, status=Status.CONFIRMED, other=True, seq=3)
+    assert json.loads(dump(state_message("gym.lights", hidden)))["other"] is True
+    mixed = ControlState(
+        value="full", status=Status.ERROR, note=LookNote(LookIssue.SEVERAL_RUNNING, ("full", "half")), seq=4
+    )
+    sent = json.loads(dump(state_message("gym.lights", mixed)))
+    assert sent["mixed"] is True and "note" not in sent and "half" not in json.dumps(sent)
     snap = json.loads(
         dump(
             snapshot_message(

@@ -535,9 +535,104 @@ async def test_a_drop_between_the_start_and_the_stops_owes_them_to_the_next_conn
         "QLC+API|setFunctionStatus|2|0",
         "QLC+API|setFunctionStatus|3|0",
     ]
-    first_status = next(i for i, f in enumerate(frames) if f.startswith("QLC+API|getFunctionStatus"))
-    assert frames[1:first_status] == stops  # right after the list, before any status is read
-    assert driver._owed == {}
+    # right after the list: the target's status first (it still runs), then the stops, then the reads
+    assert frames[1:5] == ["QLC+API|getFunctionStatus|4", *stops]
+    assert driver._owed == []
+
+
+async def _owe_three_stops(driver: QlcWsDriver, sim: QlcWsSimulator) -> None:
+    """Three looks run; a recall of Gym Off starts it, then the socket drops before any stop."""
+    for function_id in (1, 2, 3):
+        await sim.external_set_function(function_id, True)
+    await until(lambda: all(driver._status.get(f) for f in (1, 2, 3)))
+    _failing_stops(driver, close=True)
+    with pytest.raises(RecallIncomplete):
+        await driver.recall("function:Gym Off", group=LOOKS)
+    await until(lambda: driver.health().status is Health.OFFLINE)
+    assert [o.members for o in driver._owed] == [
+        ("function:Gym Full", "function:Gym Half", "function:Gym Game")
+    ]
+
+
+def _stops_in(frames: list[str]) -> list[str]:
+    return [f for f in frames if f.startswith("QLC+API|setFunctionStatus") and f.endswith("|0")]
+
+
+async def test_owed_stops_are_dropped_when_their_target_no_longer_runs(
+    online: tuple[QlcWsDriver, list[DriverEvent]],
+    sim: QlcWsSimulator,
+    fake_clock: FakeClock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """While the link was down someone moved on: the target stopped and another member runs. The owed
+    stops must not hit that newer look: the target's status is read first, and they are dropped."""
+    driver, _ = online
+    await _owe_three_stops(driver, sim)
+    await sim.external_set_function(4, False)  # the target was stopped at the desk ...
+    await sim.external_set_function(1, False)
+    await sim.external_set_function(3, False)  # ... and only Gym Half (a member) runs now
+    sent_before = len(sim.received)
+    with caplog.at_level("WARNING", logger="automation_server.drivers.qlcplus.ws"):
+        await wait_for_backoff(fake_clock)
+        await until(lambda: driver.connected)
+    frames = _session_frames(sim, sent_before)
+    assert frames[1] == "QLC+API|getFunctionStatus|4"  # the target, before anything is stopped
+    assert _stops_in(frames) == []
+    assert sim.running == {2} and driver._owed == []
+    assert "no longer running" in caplog.text
+
+
+async def test_owed_stops_are_dropped_after_a_project_reload(
+    online: tuple[QlcWsDriver, list[DriverEvent]], sim: QlcWsSimulator, fake_clock: FakeClock
+) -> None:
+    driver, _ = online
+    await _owe_three_stops(driver, sim)
+    sim.functions = {**FUNCTIONS, 9: "New look"}  # another function list: a project (re)load
+    sent_before = len(sim.received)
+    await wait_for_backoff(fake_clock)
+    await until(lambda: driver.connected)
+    assert _stops_in(_session_frames(sim, sent_before)) == [] and driver._owed == []
+
+
+async def test_owed_stops_follow_what_is_still_bound_and_newer_recalls(
+    online: tuple[QlcWsDriver, list[DriverEvent]], sim: QlcWsSimulator, fake_clock: FakeClock
+) -> None:
+    """A reload that unbinds an owed address drops its stop; a newer recall that covers an address
+    (as target or group member) drops that one stop only."""
+    driver, _ = online
+    await _owe_three_stops(driver, sim)
+    bound = {a: AddressKind.RECALL for a in LOOKS if a != "function:Gym Game"}
+    driver.command_points(bound)  # Gym Game is no look any more
+    assert [o.members for o in driver._owed] == [("function:Gym Full", "function:Gym Half")]
+    driver._supersede_owed({"function:Gym Half", "function:Step 1"})  # a newer recall covered Half
+    assert [o.members for o in driver._owed] == [("function:Gym Full",)]
+    sent_before = len(sim.received)
+    await wait_for_backoff(fake_clock)
+    await until(lambda: driver.connected)
+    assert _stops_in(_session_frames(sim, sent_before)) == ["QLC+API|setFunctionStatus|1|0"]
+    driver.command_points({})  # nothing bound at all: nothing can stay owed
+    assert driver._owed == []
+
+
+async def test_command_only_looks_are_resolved_at_connect(
+    sim: QlcWsSimulator, harness: Harness, fake_clock: FakeClock
+) -> None:
+    """A look that is only ever sent to (never watched) is checked against every function list: a
+    missing one is a binding error before anyone selects anything, and clears once it exists."""
+    driver = QlcWsDriver("qlc_ws", QlcWsConfig(url=sim.url, username="automation"),
+                         DriverContext(clock=fake_clock, secret=PASSWORD))  # fmt: skip
+    driver.command_points({"function:Gym Full": AddressKind.RECALL, "function:Missing": AddressKind.RECALL})
+    driver.watch({"function:Gym Full": AddressKind.RECALL})
+    harness.drivers.append(driver)
+    await driver.start(lambda _e: None)
+    await until(lambda: driver.health().status is Health.ONLINE)
+    assert driver.binding_errors == {"function:Missing": "QLC+ has no function named 'Missing'"}
+    assert not any(f.startswith("QLC+API|setFunctionStatus") for f in sim.received)
+    sim.functions = {**FUNCTIONS, 9: "Missing"}
+    await beat(fake_clock, sim, driver)
+    assert driver.binding_errors == {}
+    driver.command_points({"function:Gone too": AddressKind.RECALL})  # a reload: checked at once
+    assert driver.binding_errors == {"function:Gone too": "QLC+ has no function named 'Gone too'"}
 
 
 async def test_owed_stops_are_dropped_when_a_newer_recall_of_the_group_went_out(
@@ -551,7 +646,7 @@ async def test_owed_stops_are_dropped_when_a_newer_recall_of_the_group_went_out(
         await driver.recall("function:Gym Half", group=LOOKS)
     assert driver._owed  # Full, Game and Off are owed
     await driver.recall("function:Gym Full", group=LOOKS)  # someone chose Full again: it supersedes
-    assert driver._owed == {}
+    assert driver._owed == []
     await until(lambda: sim.running == {1})
     sent_before = len(sim.received)
     await sim.restart()

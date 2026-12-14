@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { HOLD_MS, TAP_GUARD_MS, TapGuard, TileGroup, isRepeatTap, lookNote, otherLookActive, tileView } from '../../src/automation_server/static/js/tiles.js';
+import { HOLD_MS, MIXED_TILE_TEXT, TAP_GUARD_MS, TapGuard, TileGroup, isRepeatTap, lookNote, otherLookActive, tileView } from '../../src/automation_server/static/js/tiles.js';
 import { Clock, FakeDocument, h, keyEvent, pointer } from './kiosk_fakes.mjs';
 
 function makeGroup({ hold = false, timers = new Clock(), reapply, rootReapply = false } = {}) {
@@ -145,6 +145,27 @@ test('otherLookActive: a live look outside the shown tiles (mirrors other_look_a
   assert.equal(otherLookActive(keys, { value: null, status: 'unknown', available: true }), false);
   assert.equal(otherLookActive(keys, { value: 'half', status: 'confirmed', available: false }), false);
   assert.equal(otherLookActive(keys, { value: 'half', status: 'confirmed' }, { broken: true }), false);
+});
+
+test('a look running next to another one is shown active with a warning (mirrors tile_state)', () => {
+  const mixed = { value: 'full', status: 'error', available: true, mixed: true };
+  assert.deepEqual(tileView('full', mixed), { classes: ['is-active', 'is-mixed'], text: MIXED_TILE_TEXT, pressed: true, disabled: false });
+  assert.equal(MIXED_TILE_TEXT, 'Active, another look still on');
+  assert.equal(tileView('full', { ...mixed, mixed: false }).text, 'Not confirmed');
+  assert.equal(isRepeatTap('full', mixed), true, 'it runs: a toggle must not be pulsed again');
+  assert.equal(isRepeatTap('half', mixed), false);
+});
+
+test('otherLookActive follows the server sentinel for a hidden look (never its key)', () => {
+  const keys = ['full', 'off'];
+  const hidden = { value: null, other: true, status: 'confirmed', available: true };
+  assert.equal(otherLookActive(keys, hidden), true);
+  assert.equal(otherLookActive(keys, { ...hidden, status: 'pending' }), true);
+  assert.equal(otherLookActive(keys, { ...hidden, status: 'error', mixed: true }), true, 'a mixed error: it runs');
+  assert.equal(otherLookActive(keys, { ...hidden, status: 'error' }), false, 'not confirmed: unknown');
+  assert.equal(otherLookActive(keys, { value: 'half', status: 'error', mixed: true, available: true }), true);
+  assert.equal(otherLookActive([], hidden), false, 'no tiles (a placement that needs setup): no note');
+  assert.equal(isRepeatTap('full', { ...hidden, value: 'full' }), false, 'the sentinel never counts as a tile');
 });
 
 test('a hidden active look shows the group note, lights no tile, and any tile still selects', () => {

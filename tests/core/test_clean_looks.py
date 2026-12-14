@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -12,14 +13,17 @@ from tests.core.support import (
     LIGHTS,
     MICS,
     STAGE,
+    Hang,
     HarnessFactory,
     demo_site,
     panel_actor,
     sent,
     user_actor,
+    with_control,
+    with_panel,
 )
 
-from automation_server.core.controls import ALREADY_CONFIRMED
+from automation_server.core.controls import ALREADY_CONFIRMED, ALREADY_ON, NOT_ACKNOWLEDGED
 from automation_server.core.model import (
     Binding,
     BindingRole,
@@ -28,11 +32,13 @@ from automation_server.core.model import (
     ControlKind,
     Device,
     Option,
+    Placement,
+    Section,
     SiteConfig,
 )
 from automation_server.core.state import Status
 from automation_server.db.repo import Repo
-from automation_server.drivers.base import Health, RecallIncomplete
+from automation_server.drivers.base import DeviceUnavailable, Health, RecallIncomplete
 from automation_server.drivers.qlcplus.osc import QlcOscDriver
 from automation_server.drivers.qlcplus.ws import QlcWsDriver
 from automation_server.drivers.sim import SimConfig, SimDriver
@@ -47,7 +53,8 @@ async def test_a_select_waits_for_the_previous_look_and_says_so_when_it_keeps_ru
     make_harness: HarnessFactory,
 ) -> None:
     """Confirmation needs the target running *and nothing else*: a previous look still running past
-    the confirm window is an ERROR naming it, which heals once it reports stopped."""
+    the settle window (``settle_s``, 3 s by default: about the longest fade-out) is an ERROR naming it,
+    which heals once it reports stopped. Until then the select stays PENDING, without an error."""
     h = await make_harness(publish_hz=0)
     fb = h.sim("fb")
     fb.inject_external("/fb/warm", True)  # "Warm" runs (started at the desk)
@@ -58,10 +65,14 @@ async def test_a_select_waits_for_the_previous_look_and_says_so_when_it_keeps_ru
     fb.inject_external("/fb/cool", True)  # the target runs, but Warm still does (a long fade-out)
     await h.settle()
     assert (h.state(STAGE).value, h.state(STAGE).status) == ("cool", Status.PENDING)
-    await h.advance(2.0)  # the confirm window ends with Warm still running
+    await h.advance(2.0)  # the confirm window ends with Warm still running: a crossfade, maybe
+    state = h.state(STAGE)
+    assert (state.value, state.status, state.error) == ("cool", Status.PENDING, None)
+    await h.advance(1.0)  # the settle window ends with Warm still running
     state = h.state(STAGE)
     assert (state.value, state.status) == ("cool", Status.ERROR)
     assert state.error == "Previous look still running: Warm"
+    assert all(s.error is None for s in h.publisher.of(STAGE) if s.status is Status.PENDING)
     assert Status.CONFIRMED not in h.publisher.statuses(STAGE)[-3:]  # never a clean confirmed meanwhile
     await h.advance(0.1)  # the expiry's read-back agrees: nothing changes
     assert h.state(STAGE).error == "Previous look still running: Warm"
@@ -94,13 +105,21 @@ async def test_a_previous_look_stopping_inside_the_window_confirms_the_select(
 async def test_several_looks_running_without_a_command_are_an_error_until_one_remains(
     make_harness: HarnessFactory,
 ) -> None:
+    """A desk crossfade (two looks reporting running) shows the newest look, ASSUMED and without an
+    error, for the settle window; a mix that outlives it is "Several looks running"."""
     h = await make_harness(publish_hz=0)
     fb = h.sim("fb")
     fb.inject_external("/fb/warm", True)
     fb.inject_external("/fb/cool", True)  # a second look pressed at the desk: the newest is shown
     await h.settle()
     state = h.state(STAGE)
-    assert (state.value, state.status) == ("cool", Status.ERROR)
+    assert (state.value, state.status, state.error) == ("cool", Status.ASSUMED, None)
+    await h.advance(2.9)
+    assert h.state(STAGE).status is Status.ASSUMED
+    assert Status.ERROR not in h.publisher.statuses(STAGE)  # nothing for a panel to toast
+    await h.advance(0.1)
+    state = h.state(STAGE)
+    assert (state.value, state.status) == ("cool", Status.ERROR) and state.mixed
     assert state.error == "Several looks running: Cool, Warm"
     fb.inject_external("/fb/warm", True)  # a re-report (a resync) never reorders the looks
     await h.settle()
@@ -121,6 +140,9 @@ async def test_a_running_look_shown_in_error_is_never_re_pulsed_on_a_toggle_path
     fb.inject_external("/fb/warm", True)
     fb.inject_external("/fb/cool", True)
     await h.settle()
+    assert h.state(STAGE).status is Status.ASSUMED  # held while it may be a crossfade: never re-pulsed
+    assert (await h.svc.command(user_actor(), STAGE, CommandOp.FORCE_SELECT, "cool")).noop
+    await h.advance(3.0)
     assert h.state(STAGE).status is Status.ERROR
     again = await h.svc.command(user_actor(), STAGE, CommandOp.SELECT, "cool")
     assert again.ok and again.noop
@@ -129,6 +151,41 @@ async def test_a_running_look_shown_in_error_is_never_re_pulsed_on_a_toggle_path
     assert (await h.svc.resend(user_actor(), STAGE)).noop
     assert sent(h.sim("cmd")) == []
     assert STAGE not in h.svc.reapply_controls()
+
+
+async def test_a_restart_that_finds_two_looks_running_reports_them_after_the_settle_window(
+    make_harness: HarnessFactory,
+) -> None:
+    """The server (re)starts while two looks of a group run on the device: the read-back finds both.
+    It is no crossfade the server started, but it may be one at the desk: the newest look is shown
+    without an error for ``settle_s``, then "Several looks running" — worded per viewer: a panel whose
+    placement hides one of them never sees its label or key."""
+    site = with_panel(
+        demo_site(),
+        "main",
+        Placement(control=LIGHTS, options=("full", "off")),
+        Placement(control=LIGHTS, section=Section.ADVANCED),
+    )
+    h = await make_harness(site, start=False, publish_hz=0)
+    lights = h.sim("lights")
+    lights.inject_external("/look/half", True)  # both run on the device before the server starts
+    lights.inject_external("/look/full", True)
+    await h.start()
+    await h.settle()
+    state = h.state(LIGHTS)
+    assert state.status is Status.ASSUMED and state.error is None and state.value in ("full", "half")
+    await h.advance(3.0)
+    state = h.state(LIGHTS)
+    assert state.status is Status.ERROR and state.mixed and state.note is not None
+    assert state.error in ("Several looks running: Half, Full", "Several looks running: Full, Half")
+    main = h.svc.panel_state("main", LIGHTS, state, advanced=False)
+    assert main.error == "Several looks running: Full, another look"
+    assert main.other is (state.value == "half") and main.mixed
+    assert "half" not in repr((main.value, main.error)).lower()
+    advanced = h.svc.panel_state("main", LIGHTS, state, advanced=True)
+    assert advanced.error == state.error and advanced.value == state.value  # every look is shown there
+    # what a main socket is sent (the hub's per-viewer view) says the same
+    assert h.publisher.views[LIGHTS]("main", False).error == main.error
 
 
 # --------------------------------------------------------------------------- item 2: incomplete recalls
@@ -161,7 +218,7 @@ async def test_a_recall_that_could_not_stop_a_look_moves_the_state_and_warns(
     await h.settle()
     # Full confirms, but Off still reports running: never a clean CONFIRMED
     assert (h.state(LIGHTS).value, h.state(LIGHTS).status) == ("full", Status.PENDING)
-    await h.advance(2.0)
+    await h.advance(3.0)  # past the confirm and the settle window
     state = h.state(LIGHTS)
     assert (state.value, state.status, state.error) == (
         "full",
@@ -301,7 +358,9 @@ async def test_a_repeat_select_re_applies_a_look_on_an_idempotent_driver(
     assert h.state(LIGHTS).status is Status.CONFIRMED
     lights.inject_external("/look/half", True)  # drift: another look came on at the desk
     await h.settle()
-    assert h.state(LIGHTS).status is Status.ERROR and h.state(LIGHTS).value == "half"
+    assert h.state(LIGHTS).status is Status.ASSUMED and h.state(LIGHTS).value == "half"  # settling
+    await h.advance(3.0)
+    assert h.state(LIGHTS).status is Status.ERROR and h.state(LIGHTS).mixed
 
     again = await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, "half")
     assert again.ok and not again.noop  # shown (in error) but re-sent: it stops the others again
@@ -382,12 +441,12 @@ async def _until(predicate: Callable[[], bool], within: float = 5.0) -> None:
         await asyncio.sleep(0.005)
 
 
-async def test_a_ws_recall_with_an_unresolvable_member_warns_and_needs_setup(
-    make_harness: HarnessFactory, repo: Repo
+async def test_a_ws_look_that_cannot_be_resolved_needs_setup_before_the_show(
+    make_harness: HarnessFactory,
 ) -> None:
-    """A look whose only binding is a command to a QLC+ function that no longer exists: choosing another
-    look still starts it and stops the rest, the service records the new look with a warning, and the
-    missing function becomes a binding error ("Needs setup"), like a watched one."""
+    """A look whose only binding is a command to a QLC+ function that no longer exists is reported when
+    the driver connects (``command_points``), not when someone picks another look: the control is
+    "Needs setup" from the start, and fixing the show file clears it."""
     sim = QlcWsSimulator(functions={1: "Full", 2: "Half"}, username=None, password=None)
     await sim.start()
     try:
@@ -422,20 +481,218 @@ async def test_a_ws_recall_with_an_unresolvable_member_warns_and_needs_setup(
         )
         h = await make_harness(site, publish_hz=0)
         await _until(lambda: h.svc.health()["qlc"].status is Health.ONLINE)
-        assert "looks" in h.svc.reapply_controls()
-        await sim.external_set_function(2, True)
-        await _until(lambda: h.state("looks").value == "half")
-
-        result = await h.svc.command(user_actor(), "looks", CommandOp.SELECT, "full")
-        warning = "Look applied, but these could not be stopped: Old look"
-        assert result.ok and result.error == warning and result.state is not None
-        assert result.state.value == "full" and result.state.error == warning
-        await _until(lambda: sim.running == {1})  # Full started, Half stopped
-        assert sim.received[-2:] == ["QLC+API|setFunctionStatus|1|1", "QLC+API|setFunctionStatus|2|0"]
         await _until(lambda: "looks" in h.svc.broken())
         assert "no function named 'Renamed'" in h.svc.broken()["looks"]
         assert "binding_error" in [i.code for i in h.svc.report.issues if i.control_id == "looks"]
-        await h.audit.drain()
-        assert repo.query_audit(limit=1)[0].detail["warning"] == warning
+        assert sim.received.count("QLC+API|setFunctionStatus|1|1") == 0  # nothing was sent for it
+        refused = await h.svc.command(user_actor(), "looks", CommandOp.SELECT, "full")
+        assert not refused.ok and refused.code == "broken"
+        sim.functions = {1: "Full", 2: "Half", 3: "Renamed"}  # the show file is fixed
+        await h.svc.restart_device("qlc")  # (a reconnect or the next catalog refresh does the same)
+        await _until(lambda: "looks" not in h.svc.broken())
     finally:
         await sim.stop()
+
+
+# --------------------------------------------------------------------------- per-viewer wording (review)
+async def test_an_ack_warning_names_only_the_looks_the_actor_may_see(
+    make_harness: HarnessFactory, repo: Repo
+) -> None:
+    """A recall that could not stop a look the actor's placement hides: the ack (and its state) say
+    "another look"; the audit row, the stored state and admin callers keep the label."""
+    site = with_panel(
+        demo_site(),
+        "main",
+        Placement(control=LIGHTS, options=("full", "off")),
+        Placement(control=LIGHTS, section=Section.ADVANCED),
+    )
+    h = await make_harness(site, publish_hz=0)
+    lights = h.sim("lights")
+    assert (await h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "half")).ok
+    await h.settle()
+    _incomplete_recall(lights, ["/look/half"])
+    result = await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, "full")
+    generic = "Look applied, but another look could not be stopped"
+    assert result.ok and result.error == generic
+    assert (
+        result.state is not None and result.state.error == generic and "Half" not in repr(result.state.error)
+    )
+    assert h.state(LIGHTS).error == "Look applied, but these could not be stopped: Half"
+    await h.audit.drain()
+    assert (
+        repo.query_audit(limit=1)[0].detail["warning"] == "Look applied, but these could not be stopped: Half"
+    )
+    # an actor that sees every look (the elevated advanced placement, an admin) gets the full text
+    full = await h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "off")
+    assert full.error == "Look applied, but these could not be stopped: Half"
+
+
+def test_look_notes_are_worded_per_viewer() -> None:
+    from automation_server.core.looks import note_text, panel_view
+    from automation_server.core.state import ControlState, LookIssue, LookNote
+
+    control = demo_site().control(LIGHTS)
+    assert control is not None
+    several = LookNote(LookIssue.SEVERAL_RUNNING, ("half", "full", "off"), extra="Not sent to Audio")
+    assert note_text(control, several) == "Several looks running: Half, Full, Off. Not sent to Audio"
+    assert (
+        note_text(control, several, {"full"}) == "Several looks running: Full, other looks. Not sent to Audio"
+    )
+    assert note_text(control, several, set()) == "Several looks running. Not sent to Audio"
+    previous = LookNote(LookIssue.PREVIOUS_RUNNING, ("half",))
+    assert note_text(control, previous, {"full"}) == "Previous look still running"
+    unstopped = LookNote(LookIssue.UNSTOPPED, ("/look/x",))  # an address no option has: never shown
+    assert note_text(control, unstopped) == "Look applied, but these could not be stopped: /look/x"
+    assert note_text(control, unstopped, {"full"}) == "Look applied, but another look could not be stopped"
+    state = ControlState(value="half", status=Status.ERROR, error="x", note=previous)
+    view = panel_view(control, state, frozenset({"full"}))
+    assert (view.value, view.other, view.error, view.mixed) == (
+        None,
+        True,
+        "Previous look still running",
+        True,
+    )
+    assert panel_view(control, state, None) == replace(state, error="Previous look still running: Half")
+
+
+# --------------------------------------------------------------------------- item 7: toggle hazard
+async def test_a_running_look_that_is_not_shown_is_never_pulsed_on_a_toggle_path(
+    make_harness: HarnessFactory,
+) -> None:
+    """ "Several looks running: Cool, Warm" on QLC+ OSC Toggle buttons, then someone taps Warm: Warm
+    runs already, and a pulse would turn it **off**. Nothing is sent; the actor is told why."""
+    h = await make_harness(publish_hz=0)
+    fb = h.sim("fb")
+    fb.inject_external("/fb/warm", True)
+    fb.inject_external("/fb/cool", True)
+    await h.advance(3.0)
+    assert (h.state(STAGE).value, h.state(STAGE).status) == ("cool", Status.ERROR)
+    for op in (CommandOp.SELECT, CommandOp.FORCE_SELECT):
+        result = await h.svc.command(user_actor(), STAGE, op, "warm")
+        assert result.ok and result.noop and result.error == ALREADY_ON, op
+    lobby = await h.svc.command(panel_actor("lobby"), STAGE, CommandOp.SELECT, "warm")
+    assert lobby.noop and lobby.error == ALREADY_ON
+    assert sent(h.sim("cmd")) == []
+    fb.inject_external("/fb/warm", False)  # once Warm is really off, selecting it sends again
+    await h.settle()
+    assert (await h.svc.command(user_actor(), STAGE, CommandOp.SELECT, "warm")).noop is False
+    assert [a for _, a, _ in sent(h.sim("cmd"))] == ["/stage/warm"]
+
+
+async def test_a_running_unshown_look_is_re_applied_where_that_is_harmless(
+    make_harness: HarnessFactory,
+) -> None:
+    h = await make_harness(demo_site(lights=IDEMPOTENT), publish_hz=0)
+    lights = h.sim("lights")
+    lights.inject_external("/look/full", True)
+    lights.inject_external("/look/half", True)
+    await h.advance(3.0)
+    assert h.state(LIGHTS).value == "half"
+    result = await h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "full")
+    assert result.ok and not result.noop  # qlcplus.ws-like: starting it again stops the others
+    await h.settle()
+    assert (h.state(LIGHTS).value, h.state(LIGHTS).status) == ("full", Status.CONFIRMED)
+
+
+# --------------------------------------------------------------------------- item 8: recall timeouts
+async def test_a_recall_that_times_out_is_not_silent_and_its_late_outcome_applies(
+    make_harness: HarnessFactory,
+) -> None:
+    h = await make_harness(publish_hz=0, send_timeout_s=1.0)
+    lights = h.sim("lights")
+    assert (await h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "off")).ok
+    await h.settle()
+    hang = Hang(lights, "recall")
+    task = asyncio.create_task(h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "full"))
+    await h.settle()
+    reads_before = len(lights.history)
+    await h.advance(1.0)
+    result = await task
+    assert not result.ok and result.code == "device_error" and "not acknowledged" in (result.error or "")
+    state = h.state(LIGHTS)
+    assert (state.value, state.error) == ("off", NOT_ACKNOWLEDGED)  # said so, never silently unchanged
+    assert len(lights.history) == reads_before  # reads are not commands: nothing else was sent
+    hang.release()  # the device answers after all: the look went out
+    await h.settle()
+    state = h.state(LIGHTS)
+    assert state.value == "full" and state.error is None
+    assert state.status in (Status.PENDING, Status.CONFIRMED)
+    await h.advance(2.0)
+    assert (h.state(LIGHTS).value, h.state(LIGHTS).status) == ("full", Status.CONFIRMED)
+
+
+async def test_a_late_recall_outcome_never_overrides_a_newer_command(make_harness: HarnessFactory) -> None:
+    h = await make_harness(publish_hz=0, send_timeout_s=1.0)
+    lights = h.sim("lights")
+    hang = Hang(lights, "recall")
+    task = asyncio.create_task(h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "full"))
+    await h.settle()
+    await h.advance(1.0)
+    assert not (await task).ok
+    assert h.state(LIGHTS).error == NOT_ACKNOWLEDGED
+    lights.recall = type(lights).recall.__get__(lights)  # the device answers again
+    assert (await h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "half")).ok
+    hang.release()  # the old, timed-out recall finishes last
+    await h.settle()
+    await h.advance(3.0)
+    # the device did run it (feedback shows whatever really runs), but it is not recorded as a command
+    assert h.svc._scenes.commanded(LIGHTS) == "half"
+    assert h.state(LIGHTS).error != NOT_ACKNOWLEDGED
+
+
+async def test_a_late_failed_recall_clears_the_not_acknowledged_note(make_harness: HarnessFactory) -> None:
+    h = await make_harness(publish_hz=0, send_timeout_s=1.0)
+    lights = h.sim("lights")
+    gate = asyncio.Event()
+
+    async def recall(address: str, *, group: Sequence[str] = ()) -> None:
+        await gate.wait()
+        raise DeviceUnavailable("gone")
+
+    lights.recall = recall  # type: ignore[method-assign]
+    task = asyncio.create_task(h.svc.command(user_actor(), LIGHTS, CommandOp.SELECT, "full"))
+    await h.settle()
+    await h.advance(1.0)
+    assert not (await task).ok and h.state(LIGHTS).error == NOT_ACKNOWLEDGED
+    gate.set()
+    await h.settle()
+    assert (h.state(LIGHTS).value, h.state(LIGHTS).error) == (None, None)
+
+
+async def test_a_settle_time_of_zero_reports_a_mix_at_once(make_harness: HarnessFactory) -> None:
+    site = with_control(demo_site(), STAGE, params={"settle_s": 0.0})
+    h = await make_harness(site, publish_hz=0)
+    fb = h.sim("fb")
+    fb.inject_external("/fb/warm", True)
+    fb.inject_external("/fb/cool", True)
+    await h.settle()
+    assert h.state(STAGE).status is Status.ERROR  # no crossfade allowance
+    assert (await h.svc.command(user_actor(), STAGE, CommandOp.SELECT, "warm")).noop  # Warm runs (toggle)
+    fb.inject_external("/fb/cool", False)
+    await h.settle()
+    assert (await h.svc.command(user_actor(), STAGE, CommandOp.SELECT, "cool")).ok
+    fb.inject_external("/fb/cool", True)  # Warm keeps running: the confirm window alone decides
+    await h.settle()
+    await h.advance(2.0)
+    assert (h.state(STAGE).status, h.state(STAGE).error) == (
+        Status.ERROR,
+        "Previous look still running: Warm",
+    )
+
+
+async def test_a_long_settle_time_keeps_a_select_pending_without_an_error(
+    make_harness: HarnessFactory,
+) -> None:
+    site = with_control(demo_site(), STAGE, params={"settle_s": 8.0})
+    h = await make_harness(site, publish_hz=0)
+    fb = h.sim("fb")
+    fb.inject_external("/fb/warm", True)
+    await h.settle()
+    assert (await h.svc.command(panel_actor("lobby"), STAGE, CommandOp.SELECT, "cool")).ok
+    fb.inject_external("/fb/cool", True)
+    await h.advance(7.9)
+    assert (h.state(STAGE).status, h.state(STAGE).error) == (Status.PENDING, None)
+    fb.inject_external("/fb/warm", False)  # the slow fade finished in time: never an error
+    await h.settle()
+    assert h.state(STAGE).status is Status.CONFIRMED
+    assert Status.ERROR not in h.publisher.statuses(STAGE)

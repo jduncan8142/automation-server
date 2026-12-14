@@ -34,9 +34,16 @@ Productionizes ``docs/research/qlcplus-proto/qlcplus_client.py``:
   that cannot be resolved (bad address, missing, renamed or duplicate name, unreadable list) is never
   skipped quietly: everything else is still sent, the member becomes a binding error, and the recall
   raises :class:`~automation_server.drivers.base.RecallIncomplete`. So does a socket that drops after
-  the start but before every stop went out; the stops still owed are remembered per group and sent
-  right after the next connect's function list, before its status reads, unless a newer recall of
-  that group superseded them;
+  the start but before every stop went out; the stops still owed are remembered with their target
+  and the function list of the time. Right after the next connect's function list (before its status
+  reads) the target's status is read first, and the owed stops go out only if the target is still
+  Running — otherwise someone has moved on and they are dropped (logged). They are also dropped when
+  the function list changed (a project reload), for addresses nothing binds any more
+  (:meth:`QlcWsDriver.command_points` after a reload), and one by one when a newer recall's target or
+  group covers the address (the newer recall started or stopped it itself);
+- command-only look addresses (``command_points``, not only watched ones) are resolved at every
+  function-list load, so a look whose function is missing, renamed or duplicated is a binding error
+  ("Needs setup") before the show, not when someone picks another look;
 - ``FUNCTION|id|Running/Stopped`` pushes → confirmed PointEvents for watched functions only, emitted
   on change; chaser children and other unwatched functions are tracked but never reported;
 - the Grand Master is write-only on 4.x: the driver holds the last value it was told to send and
@@ -67,11 +74,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import itertools
 import logging
 import re
 from collections import Counter, deque
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Final
 from urllib.parse import urlsplit
 
@@ -154,6 +162,19 @@ class _Request:
 
     command: str
     function_id: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Owed:
+    """Stops a recall could not send before the socket dropped."""
+
+    serial: int
+    target: str
+    """The address the recall started (the stops are sent only while it is still running)."""
+    members: tuple[str, ...]
+    """Group member addresses still to stop (removed one by one as newer recalls cover them)."""
+    catalog: dict[int, str] | None
+    """The function list when they were owed (a different list now: a project reload, drop them)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,12 +279,12 @@ class QlcWsDriver(BaseDriver):
         self._gm_pushed: int | None = None
         """The last ``GM_VALUE`` push seen since our last write (QLC+ 5, or 4.x after a VC page fetch)."""
         self._coalescer: Coalescer[str, int] | None = None
-        self._owed: dict[frozenset[str], tuple[str, ...]] = {}
-        """Stops a recall could not send before the socket dropped, by group (every member address
-        of the recall); sent after the next connect unless a newer recall of the group replaced them."""
+        self._owed: list[_Owed] = []
+        """Stops dropped connections owed (module docstring), oldest first."""
+        self._owed_serial = itertools.count(1)
         self._recall_errors: set[str] = set()
-        """Command-only group members reported as binding errors by a recall (watched addresses are
-        re-resolved anyway); re-checked on every catalog refresh and cleared once they resolve."""
+        """Group members a recall reported as binding errors that neither ``watch()`` nor
+        ``command_points()`` names; re-checked on every catalog refresh and cleared once they resolve."""
 
     # ------------------------------------------------------------------ protocol
     def check_address(self, address: str, kind: AddressKind) -> None:
@@ -312,6 +333,21 @@ class QlcWsDriver(BaseDriver):
         if stale:
             self._spawn(self._read_statuses_quietly(stale), name=f"{self.kind}:{self.device_id}:status")
 
+    def command_points(self, points: Mapping[str, AddressKind]) -> None:
+        """Every address the server sends commands to (``drivers.base``): command-only looks are
+        resolved like watched ones (now when connected, else at the next function list), and owed stops
+        for addresses nothing binds any more are dropped."""
+        super().command_points(points)
+        bound = set(points)
+        for owed in list(self._owed):
+            members = tuple(m for m in owed.members if m in bound)
+            if owed.target not in bound or not members:
+                self._drop_owed(owed, "its looks are no longer bound")
+            elif members != owed.members:
+                self._owed[self._owed.index(owed)] = replace(owed, members=members)
+        if self._ws is not None and self._catalog_loaded:
+            self._resolve_watched()
+
     async def recall(self, address: str, *, group: Sequence[str] = ()) -> None:
         """Start ``address``, then stop every other ``group`` member (a no-op in QLC+ for a member
         that is not running).
@@ -322,7 +358,6 @@ class QlcWsDriver(BaseDriver):
         dropped before their stop went out (those stops are owed to the next connect)."""
         self.check_address(address, AddressKind.RECALL)
         target = self._resolve_for_command(address)
-        key = frozenset({address, *group})
         others: list[tuple[str, int]] = []
         unresolved: list[str] = []
         for member in dict.fromkeys(group):
@@ -338,13 +373,14 @@ class QlcWsDriver(BaseDriver):
             if function_id != target and function_id not in {fid for _, fid in others}:
                 others.append((member, function_id))
         await self._send(set_function_status(target, True))
-        self._owed.pop(key, None)  # started: this recall supersedes stops still owed to the group
+        self._supersede_owed({address, *group})  # this recall started or stops them itself
         for index, (_member, function_id) in enumerate(others):
             try:
                 await self._send(set_function_status(function_id, False))
             except DeviceUnavailable as exc:
                 owed = tuple(m for m, _ in others[index:])
-                self._owed[key] = owed
+                catalog = dict(self._catalog) if self._catalog is not None else None
+                self._owed.append(_Owed(next(self._owed_serial), address, owed, catalog))
                 log.warning(
                     "%s: the connection dropped after starting %s; %d stop(s) owed to the next connect: %s",
                     self.device_id,
@@ -594,30 +630,68 @@ class QlcWsDriver(BaseDriver):
         await self._read_statuses(set(self._resolved.values()) if force_status or changed else stale)
         return changed
 
+    def _supersede_owed(self, covered: set[str]) -> None:
+        """A recall went out for ``covered`` (its target and group): it started or stops those
+        addresses itself, so no owed stop for them may follow it."""
+        for owed in list(self._owed):
+            members = tuple(m for m in owed.members if m not in covered)
+            if not members:
+                self._owed.remove(owed)
+            elif members != owed.members:
+                self._owed[self._owed.index(owed)] = replace(owed, members=members)
+
+    def _drop_owed(self, owed: _Owed, why: str) -> None:
+        if owed in self._owed:
+            self._owed.remove(owed)
+            log.warning(
+                "%s: dropped %d owed stop(s) of %s: %s", self.device_id, len(owed.members), owed.target, why
+            )
+
+    def _current_owed(self, owed: _Owed) -> _Owed | None:
+        """``owed`` as it is now (newer recalls may have narrowed it), or None when it is gone."""
+        return next((o for o in self._owed if o.serial == owed.serial), None)
+
     async def _send_owed_stops(self) -> None:
-        """Send the stops a dropped connection owed. A group that a newer recall replaced (even while
-        these stops are going out) is left alone, so an owed stop never hits a look started since; a
-        member that no longer resolves is logged and dropped."""
-        for key, members in list(self._owed.items()):
+        """Send the stops dropped connections owed (module docstring): only while the function list is
+        the one they were owed under, and only after reading that the target still runs. A member a
+        newer recall covered meanwhile (even while these go out) is skipped; one that no longer
+        resolves is logged and dropped."""
+        for owed in list(self._owed):
+            if owed not in self._owed:
+                continue
+            if self._catalog is None or owed.catalog != self._catalog:
+                self._drop_owed(owed, "the QLC+ function list changed (project reloaded)")
+                continue
+            target, error = self._resolve_member(owed.target)
+            if target is None:
+                self._drop_owed(owed, f"the target cannot be resolved ({error})")
+                continue
+            await self._request("getFunctionStatus", target)  # applied by the reader
+            current = self._current_owed(owed)
+            if current is None:
+                continue  # a newer recall covered every member while we asked
+            if self._status.get(target) is not True:
+                self._drop_owed(current, "the target is no longer running (someone moved on)")
+                continue
             sent = 0
-            for index, member in enumerate(members):
-                if self._owed.get(key) is not members:
-                    break  # superseded by a newer recall of this group
+            for member in current.members:
+                latest = self._current_owed(owed)
+                if latest is None or member not in latest.members:
+                    continue  # covered by a newer recall meanwhile
                 function_id, error = self._resolve_member(member)
                 if function_id is None:
                     log.warning("%s: owed stop for %s not sent: %s", self.device_id, member, error)
-                    continue
-                try:
-                    await self._send(set_function_status(function_id, False))
-                except DeviceUnavailable:
-                    if self._owed.get(key) is members:
-                        self._owed[key] = members[index:]  # still owed to the next connect
-                    raise
-                sent += 1
-            else:
-                if self._owed.get(key) is members:
-                    del self._owed[key]
-                log.info("%s: sent %d owed stop(s) after reconnecting", self.device_id, sent)
+                else:
+                    await self._send(set_function_status(function_id, False))  # raises: still owed
+                    sent += 1
+                latest = self._current_owed(owed)
+                if latest is not None:
+                    rest = tuple(m for m in latest.members if m != member)
+                    if rest:
+                        self._owed[self._owed.index(latest)] = replace(latest, members=rest)
+                    else:
+                        self._owed.remove(latest)
+            log.info("%s: sent %d owed stop(s) for %s after reconnecting", self.device_id, sent, owed.target)
 
     async def _fetch_catalog(self, count: int | None) -> tuple[dict[int, str] | None, int, str | None]:
         """``(catalog or None, count, error)``. The list must parse into exactly ``getFunctionsNumber``
@@ -644,11 +718,18 @@ class QlcWsDriver(BaseDriver):
             self._emit_binding_error(address, result.error)
             if result.function_id is not None:
                 resolved[address] = result.function_id
+        commanded = {
+            address
+            for address, kind in (self.commanded or {}).items()
+            if kind is AddressKind.RECALL and address not in self.watched
+        }
+        for address in sorted(commanded):  # command-only looks: a problem shows before the show
+            self._emit_binding_error(address, self._resolve_member(address)[1])
         for address in self.binding_errors:
-            if address in self.watched:
+            if address in self.watched or address in commanded:
                 continue
-            if address in self._recall_errors:  # a command-only group member a recall could not stop
-                error = resolve_function(address, self._catalog).error
+            if address in self._recall_errors:  # a group member a recall could not stop
+                error = self._resolve_member(address)[1]
                 if error is None:
                     self._recall_errors.discard(address)
                 self._emit_binding_error(address, error)

@@ -256,6 +256,11 @@ class Device(_Model):
         return config
 
 
+DEFAULT_SETTLE_S: Final = 3.0
+"""Default ``ControlParams.settle_s``."""
+MAX_SETTLE_S: Final = 60.0
+
+
 class ControlParams(_Model):
     """Per-control tuning (architecture §6.2)."""
 
@@ -267,6 +272,12 @@ class ControlParams(_Model):
     """Re-send the last commanded value when one of these devices comes back ONLINE. Not a foreign
     key: an unknown device here is a soft error (:meth:`SiteConfig.shape_issues`), never a load failure;
     ``Repo`` refuses to create one."""
+    settle_s: float = Field(DEFAULT_SETTLE_S, ge=0.0, le=MAX_SETTLE_S)
+    """``scene_group`` only: about the longest fade-out between looks, in seconds. Looks that report
+    running side by side within this window after a look change are a crossfade, not an error: a
+    select stays PENDING and a desk change shows the newest look without an error until it passes;
+    only then "Previous look still running" / "Several looks running" (architecture §7.3). 0 = report a
+    mix at once (the confirm window still applies to a select)."""
 
 
 class Binding(_Model):
@@ -354,10 +365,12 @@ class Placement(_Model):
     options: tuple[OptionKey, ...] | None = None
     """``scene_group`` only: the option keys ("looks") this placement shows and lets panel actors
     select (``None`` = all of them). Duplicates are dropped silently. Keys the control does not have
-    are ignored, and when none of the listed keys exists the placement shows **all** options (both
-    reported as the ``placement_options`` warning by :meth:`SiteConfig.shape_issues`): a stale filter
-    after an option was renamed must not leave a panel with an empty tile grid. The control's own
-    ``options`` are never filtered, so selecting a shown look still stops a hidden one."""
+    are ignored (a filter where some keys are stale keeps working with the others). **Fail closed:**
+    when none of the listed keys exists — or the list is empty, which is how ``Repo`` reads a stored
+    filter it cannot parse — the placement shows **no** look and grants none (its section says "Needs
+    setup" for that control); a stale or broken filter must never reveal looks it was meant to hide.
+    Both are reported as the ``placement_options`` warning by :meth:`SiteConfig.shape_issues`. The
+    control's own ``options`` are never filtered, so selecting a shown look still stops a hidden one."""
 
     @field_validator("options")
     @classmethod
@@ -365,16 +378,28 @@ class Placement(_Model):
         return None if options is None else tuple(dict.fromkeys(options))
 
     def shown_options(self, control: Control) -> tuple[Option, ...]:
-        """The options of ``control`` this placement shows, in the control's order (see ``options``)."""
+        """The options of ``control`` this placement shows, in the control's order (see ``options``;
+        empty for a fail-closed filter)."""
         if self.options is None or control.kind is not ControlKind.SCENE_GROUP:
             return control.options
         wanted = set(self.options)
-        return tuple(o for o in control.options if o.key in wanted) or control.options
+        return tuple(o for o in control.options if o.key in wanted)
 
     def option_filter(self, control: Control) -> frozenset[str] | None:
-        """The option keys a panel actor may select through this placement; None = every option."""
+        """The option keys a panel actor may select through this placement; None = every option, an
+        empty set = none (fail closed)."""
+        if self.options is None or control.kind is not ControlKind.SCENE_GROUP:
+            return None
         shown = self.shown_options(control)
-        return None if len(shown) == len(control.options) else frozenset(o.key for o in shown)
+        return None if shown and len(shown) == len(control.options) else frozenset(o.key for o in shown)
+
+    def needs_looks(self, control: Control) -> bool:
+        """A scene group placement whose filter shows no existing look (fail closed: "Needs setup")."""
+        return (
+            control.kind is ControlKind.SCENE_GROUP
+            and self.options is not None
+            and not self.shown_options(control)
+        )
 
 
 class Panel(_Model):
@@ -561,7 +586,7 @@ def _placement_option_issues(slug: str, placement: Placement, control: Control) 
     if unknown:
         issues.append(warn(f"lists unknown options {', '.join(map(repr, unknown))} (ignored)"))
     if len(unknown) == len(placement.options or ()):
-        issues.append(warn("shows no existing option, so it shows all of them"))
+        issues.append(warn("shows no existing option, so it shows none (Needs setup): pick its looks again"))
     return issues
 
 

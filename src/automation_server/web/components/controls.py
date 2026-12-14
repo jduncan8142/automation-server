@@ -9,10 +9,15 @@ Markup contracts read by the kiosk scripts (``static/js/panel.js`` and friends):
   ``is-error``/``is-unavailable``; the state line is ``[data-tile-state]`` (``data-idle`` holds the
   idle text, e.g. "Press and hold"). Only the placement's looks are rendered
   (:meth:`~automation_server.core.model.Placement.shown_options`; hidden labels and keys never reach
-  the page or the model). When the active look is not one of them, the group's ``[data-other-look]``
-  note ("Another look is active") is shown and no tile is active. The ``[data-look-note]`` note shows
-  the state's message (:func:`look_note`): "Previous look still running: …", "Several looks running:
-  …", "Look applied, but these could not be stopped: …", "Not confirmed by …". ``data-reapply="true"``
+  the page or the model: states are rendered as the placement's view, ``core.looks.panel_view``, so a
+  hidden live look is ``value: null, other: true`` and a look note names only shown looks). When the
+  active look is not one of them, the group's ``[data-other-look]`` note ("Another look is active") is
+  shown and no tile is active. The ``[data-look-note]`` note shows the state's message
+  (:func:`look_note`): "Previous look still running: …", "Several looks running: …", "Look applied,
+  but these could not be stopped: …", "Not confirmed by …". A tile whose look runs next to another one
+  (a mixed ERROR, ``mixed`` in the state) is shown active with ``is-mixed`` and "Active, another look
+  still on". A placement whose look filter shows no existing look (fail closed) renders a
+  ``[data-needs-looks]`` "Needs setup" note and no tiles. ``data-reapply="true"``
   on the group (and ``reapply`` in the model) means a repeat tap on the active tile re-applies the look
   (every command driver has ``idempotent_recall``); otherwise it only nudges.
 - **Faders** are the shared custom slider (``web.components.slider.Slider``: ``role="slider"``,
@@ -46,6 +51,7 @@ from typing import Any, Final
 from fasthtml.common import H2, H3, Article, Button, Div, NotStr, P, Script, Section, Span
 from fasthtml.svg import Circle, Svg
 
+from automation_server.core.looks import panel_view
 from automation_server.core.mapping import clamp01, x32_db_to_float
 from automation_server.core.model import (
     ConfirmMode,
@@ -78,6 +84,8 @@ from automation_server.web.components.slider import (
 
 __all__ = [
     "HOLD_MS",
+    "MIXED_TILE_TEXT",
+    "NEEDS_LOOKS_TEXT",
     "OTHER_LOOK_TEXT",
     "TAKES_COMMANDS",
     "ChannelStrip",
@@ -399,6 +407,8 @@ def tile_state(option: Option, state: ControlState, *, available: bool, broken: 
         match state.status:
             case Status.PENDING:
                 return "is-pending", "Sending…"
+            case Status.ERROR if state.mixed:  # it runs, next to another look
+                return "is-active is-mixed", MIXED_TILE_TEXT
             case Status.ERROR:
                 return "is-error", "Not confirmed"
             case Status.ASSUMED:
@@ -418,15 +428,23 @@ def look_note(state: ControlState, *, available: bool, broken: bool) -> str:
 
 OTHER_LOOK_TEXT: Final = "Another look is active"
 """The scene group note when the active look is one this placement does not show (mirrors tiles.js)."""
+MIXED_TILE_TEXT: Final = "Active, another look still on"
+"""The state line of a tile whose look runs next to another one (a mixed ERROR; mirrors tiles.js)."""
+NEEDS_LOOKS_TEXT: Final = "Needs setup: no look is chosen for this page"
+"""Shown instead of the tiles of a placement whose look filter fails closed (no existing look)."""
 
 
 def other_look_active(shown: Iterable[str], state: ControlState, *, available: bool, broken: bool) -> bool:
-    """True when the control's live value (PENDING/CONFIRMED/ASSUMED) is a look outside ``shown``, the
-    option keys this placement renders (mirrors ``otherLookActive`` in tiles.js)."""
-    if broken or not available or not isinstance(state.value, str):
+    """True when the control's live look (PENDING/CONFIRMED/ASSUMED, or a mixed ERROR, where it runs)
+    is outside ``shown``, the option keys this placement renders: the panel view's ``other`` sentinel,
+    or a value that is no tile (mirrors ``otherLookActive`` in tiles.js). False without tiles."""
+    keys = set(shown)
+    if broken or not available or not keys:
         return False
-    live = state.status in (Status.PENDING, Status.CONFIRMED, Status.ASSUMED)
-    return live and state.value not in set(shown)
+    live = state.status in (Status.PENDING, Status.CONFIRMED, Status.ASSUMED) or state.mixed
+    if not live:
+        return False
+    return state.other or (isinstance(state.value, str) and state.value not in keys)
 
 
 def _hold_ring() -> Any:
@@ -497,12 +515,16 @@ def SceneTiles(
 ) -> Any:
     """A scene group: heading (with "Re-send" on the advanced page) and its tile grid of the looks
     ``placement`` shows, with the "Another look is active" note and the state's message line (each
-    hidden unless it applies). ``reapply``: the looks can be re-applied (see the module docstring)."""
-    current = state or _UNKNOWN_STATE
-    up = current.available if available is None else available
+    hidden unless it applies). ``state`` is the stored state: it is rendered as this placement's viewer
+    may see it (``core.looks.panel_view``: a hidden look is neither named nor keyed). A placement whose
+    filter shows no existing look renders a "Needs setup" note and no tiles. ``reapply``: the looks can
+    be re-applied (see the module docstring)."""
     options = placement.shown_options(control)
+    current = panel_view(control, state or _UNKNOWN_STATE, placement.option_filter(control))
+    up = current.available if available is None else available
+    needs_looks = placement.needs_looks(control)
     other = other_look_active((o.key for o in options), current, available=up, broken=broken)
-    note = look_note(current, available=up, broken=broken)
+    note = "" if needs_looks else look_note(current, available=up, broken=broken)
     heading_id = dom_id("h", control.id)
     head_tools: Any = ""
     if resend:
@@ -519,12 +541,16 @@ def SceneTiles(
             or not isinstance(current.value, str)
             or (current.status is Status.CONFIRMED and not reapply)
             # the server refuses to re-send a look this placement does not show
+            or current.other
             or current.value not in {o.key for o in options},
             title="Send the active scene to the lighting again (when it is not confirmed)",
         )
     return Section(
         Div(
             H2(label or placement.label_override or control.label, id=heading_id),
+            P(Icon("alert-triangle"), Span(NEEDS_LOOKS_TEXT), cls="tiles-note is-warn", data_needs_looks=True)
+            if needs_looks
+            else "",
             P(
                 Icon("info"),
                 Span(OTHER_LOOK_TEXT),
@@ -532,7 +558,9 @@ def SceneTiles(
                 role="status",
                 data_other_look=True,
                 hidden=not other,
-            ),
+            )
+            if not needs_looks
+            else "",
             P(
                 Icon("info"),
                 Span(note, data_look_note_text=True),
@@ -540,7 +568,9 @@ def SceneTiles(
                 role="status",
                 data_look_note=True,
                 hidden=not note,
-            ),
+            )
+            if not needs_looks
+            else "",
             head_tools,
             cls="sec-head",
         ),
@@ -885,6 +915,8 @@ def ChannelStrip(
 
 # --------------------------------------------------------------------------- the panel model
 def _state_dict(state: ControlState, *, broken: bool = False) -> dict[str, Any]:
+    """One state of the panel model; scene groups are passed as the placement's view
+    (``core.looks.panel_view``), so ``other``/``mixed`` mirror the live protocol's fields."""
     return {
         "value": state.value,
         "status": state.status.value,
@@ -892,7 +924,21 @@ def _state_dict(state: ControlState, *, broken: bool = False) -> dict[str, Any]:
         "seq": state.seq,
         # a broken control's reason can name addresses or carry driver text: panels say "Needs setup"
         "error": "Needs setup" if broken and state.error else state.error,
+        "other": state.other,
+        "mixed": state.mixed,
     }
+
+
+def _viewed(
+    control_id: str,
+    states: Mapping[str, ControlState],
+    shown: Mapping[str, tuple[Control, frozenset[str] | None]],
+) -> ControlState:
+    state = states.get(control_id, _UNKNOWN_STATE)
+    if control_id not in shown:
+        return state
+    control, keys = shown[control_id]
+    return panel_view(control, state, keys)
 
 
 def _control_entry(
@@ -951,7 +997,10 @@ def panel_model(
     the scene groups whose looks can be re-applied (``ControlService.reapply_controls``)."""
     controls: dict[str, Any] = {}
     placements = []
+    shown: dict[str, tuple[Control, frozenset[str] | None]] = {}
     for item in items:
+        if item.control.kind is ControlKind.SCENE_GROUP:
+            shown[item.control.id] = (item.control, item.placement.option_filter(item.control))
         controls[item.control.id] = _control_entry(site, item.control, broken, item.placement, reapply)
         if item.mute is not None:
             controls[item.mute.id] = _control_entry(site, item.mute, broken)
@@ -997,9 +1046,8 @@ def panel_model(
         "controls": controls,
         "placements": placements,
         "devices": devices,
-        "state": {
-            cid: _state_dict(states.get(cid, _UNKNOWN_STATE), broken=cid in broken) for cid in controls
-        },
+        # scene groups as this section's placement shows them: a hidden look is neither named nor keyed
+        "state": {cid: _state_dict(_viewed(cid, states, shown), broken=cid in broken) for cid in controls},
         "health": {did: health.get(did, DeviceHealth(Health.UNKNOWN)).status.value for did in device_ids},
         "healthRank": {h.value: h.severity for h in Health},  # the one ranking (Health.severity)
         "presentation": {

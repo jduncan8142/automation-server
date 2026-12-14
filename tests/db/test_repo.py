@@ -193,8 +193,9 @@ def test_panels_crud(seeded: Repo) -> None:
 
 
 def test_a_placement_look_filter_round_trips(seeded: Repo, caplog: pytest.LogCaptureFixture) -> None:
-    """Option keys are stored as JSON (NULL = every look); a malformed stored value degrades to every
-    look with a log line instead of breaking ``load_site``."""
+    """Option keys are stored as JSON (NULL = every look); a malformed or empty stored value fails
+    closed (``()``: no look shown or granted) with a log line instead of breaking ``load_site`` or
+    revealing looks the filter was meant to hide."""
     gym = seeded.get_panel("gym")
     assert gym is not None
     lights = gym.placement("gym.lights", Section.MAIN)
@@ -220,7 +221,10 @@ def test_a_placement_look_filter_round_trips(seeded: Repo, caplog: pytest.LogCap
         caplog.clear()
         with caplog.at_level("WARNING", logger="automation_server.db.repo"):
             placement = seeded.load_site().panel("gym").placement("gym.lights", Section.MAIN)  # type: ignore[union-attr]
-        assert placement is not None and placement.options is None, bad
+        assert placement is not None and placement.options == (), bad
+        control = seeded.load_site().control("gym.lights")
+        assert control is not None
+        assert placement.shown_options(control) == () and placement.option_filter(control) == frozenset()
         assert "malformed look filter" in caplog.text, bad
 
 

@@ -13,6 +13,7 @@ from automation_server.core.model import (
     BindingRole,
     Control,
     ControlKind,
+    ControlParams,
     Device,
     Panel,
     Placement,
@@ -190,7 +191,7 @@ def test_placement_defaults() -> None:
 
 def test_placement_look_filter() -> None:
     """``options`` limits a scene group placement's looks; duplicates are dropped, unknown keys ignored,
-    and a filter with nothing left shows every look (never an empty grid)."""
+    and a filter with nothing left (or an empty one) fails closed: no look shown or granted."""
     site = SiteConfig.model_validate(site_data())
     lights = site.control("gym.lights")
     assert lights is not None
@@ -203,7 +204,11 @@ def test_placement_look_filter() -> None:
     assert [o.key for o in both.shown_options(lights)] == ["full", "off"]  # the control's order
     assert both.option_filter(lights) is None  # every look shown = no restriction
     stale = Placement(control="gym.lights", options=("ghost",))
-    assert stale.shown_options(lights) == lights.options and stale.option_filter(lights) is None
+    assert stale.shown_options(lights) == () and stale.option_filter(lights) == frozenset()
+    assert stale.needs_looks(lights)
+    empty = Placement(control="gym.lights", options=())
+    assert empty.shown_options(lights) == () and empty.option_filter(lights) == frozenset()
+    assert not only_off.needs_looks(lights) and not Placement(control="gym.lights").needs_looks(lights)
 
 
 def test_placement_look_filter_issues_are_warnings_for_the_panel() -> None:
@@ -219,8 +224,16 @@ def test_placement_look_filter_issues_are_warnings_for_the_panel() -> None:
     messages = " | ".join(i.message for i in issues)
     assert "unknown options 'ghost'" in messages
     assert "only a scene_group has options" in messages
-    assert "shows no existing option, so it shows all of them" in messages
+    assert "shows no existing option, so it shows none (Needs setup)" in messages
     assert not [i for i in site.shape_issues() if i.severity is Severity.ERROR]
+
+
+def test_scene_group_settle_window_is_bounded() -> None:
+    assert ControlParams().settle_s == 3.0  # about the longest fade-out between looks
+    assert ControlParams(settle_s=0).settle_s == 0.0  # report a mix at once
+    for bad in (-0.5, 61.0, float("nan")):
+        with pytest.raises(ValidationError):
+            ControlParams(settle_s=bad)
 
 
 def test_slug_helper() -> None:

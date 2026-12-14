@@ -461,6 +461,36 @@ def test_a_look_filter_needs_a_look(admin: TestClient, rec: Recorder) -> None:
     assert svc_of(admin).repo.get_panel("main") == before and rec.reloads == 0
 
 
+def test_a_stale_look_filter_ticks_no_box_and_asks_for_a_choice(admin: TestClient, rec: Recorder) -> None:
+    """Fail closed in the editor too: a stored filter none of whose looks exists any more ticks no box
+    (never "every look") and the layout cannot be saved until looks are picked for that row."""
+    svc = svc_of(admin)
+    panel = svc.repo.get_panel("main")
+    assert panel is not None
+    placements = tuple(
+        p.model_copy(update={"options": ("gone",)})
+        if p.control == "room.lights" and p.section is Section.MAIN
+        else p
+        for p in panel.placements
+    )
+    svc.repo.upsert_panel(panel.model_copy(update={"placements": placements}))
+    admin.portal.call(svc.controls.reload)  # type: ignore[union-attr]
+    page = admin.get("/admin/panels/main").text
+    assert ticked(page, "main-0") == [] and ticked(page, "advanced-0") == [
+        "full",
+        "half",
+        "presentation",
+        "off",
+    ]
+    assert "This page shows no look of this control" in page
+    before = svc.repo.get_panel("main")
+    response = admin.post("/admin/panels/main/layout", data=looks_form([]), headers=HX)
+    assert "Tick at least one look" in response.text and svc.repo.get_panel("main") == before
+    saved = admin.post("/admin/panels/main/layout", data=looks_form(["off"]), headers=HX)
+    assert "Layout saved" in saved.headers["hx-trigger"]
+    assert svc.repo.get_panel("main").placement("room.lights", Section.MAIN).options == ("off",)  # type: ignore[union-attr]
+
+
 def test_a_row_whose_control_changes_shows_every_look(admin: TestClient) -> None:
     refreshed = admin.post(
         "/admin/panels/main/layout",

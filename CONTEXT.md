@@ -26,8 +26,10 @@ decisions: [`docs/adr/`](docs/adr/README.md).
   `mute` control, an optional label override and, for a `scene_group`, an optional **look filter**
   (`options`: the option keys shown there; none = all). The same control can be placed on several panels
   and in both sections with different caps and filters, e.g. 4 everyday looks on `main` and all 12 on
-  `advanced`. Panels cannot select a look their placement hides, but choosing a shown look still stops a
-  hidden one. Never split one set of looks across two scene groups instead.
+  `advanced`. Panels cannot select a look their placement hides, never see its label or key (a live
+  hidden look is "another look"), but choosing a shown look still stops a hidden one. A filter none of
+  whose looks exists any more **fails closed**: that section shows "Needs setup" for the control and no
+  look. Never split one set of looks across two scene groups instead.
 
 **Admin console**
 : The signed-in pages under `/admin` (dashboard, panels, controls, devices, users, security, audit,
@@ -84,8 +86,15 @@ decisions: [`docs/adr/`](docs/adr/README.md).
   confirm (e.g. QLC+ OSC without read-back). Also *unknown* (no information yet) and *error* (failed or
   not confirmed in time). A scene group is *confirmed* only when its look reports active **and no other
   look does**; otherwise it is *error* with a plain message ("Previous look still running: Full", "Several
-  looks running: …", "Look applied, but these could not be stopped: …") until the others stop. The UI
-  never shows state by colour alone. Code: `core/state.py`, `core/reconcile.py`.
+  looks running: …", "Look applied, but these could not be stopped: …") until the others stop; its tile
+  stays active with a warning. That message is a **look note**: kept structured (which looks), so each
+  panel gets it worded for the looks it shows (`core/looks.py`). The UI never shows state by colour
+  alone. Code: `core/state.py`, `core/reconcile.py`.
+
+**Settle window** (`settle_s`)
+: A scene group's allowance for crossfades, about its longest fade-out between looks (default 3 s). Looks
+  that still run side by side within it after a look change are not an error: a select stays *pending*,
+  a desk change shows the newest look *assumed*. Only a mix that outlives it becomes the *error*.
 
 **Re-send** (`force_select`)
 : Sending a control's value again even though the server thinks it is already in effect; used when an

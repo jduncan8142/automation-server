@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import time
 from collections.abc import Callable
 from functools import partial
@@ -515,3 +516,90 @@ def test_an_unelevated_main_socket_gets_no_advanced_only_frames(
                 assert client.portal.call(svc.controls.command, admin, control, CommandOp.SET, value).ok
             frames = recv_until(ws, lambda f: f.get("type") == "state" and f.get("control") == "room.volume")
             assert not [f for f in frames if f.get("control") == "room.mics"]
+
+
+# --------------------------------------------------------------------------- look filter (issue #13)
+def _hide_from_main(client: Any, *shown: str) -> None:
+    """The main placement of the demo lights shows only ``shown`` (the advanced one keeps every look)."""
+    from tests.web.test_panel_page import _filter_main_lights
+
+    _filter_main_lights(client, *shown)
+
+
+def _sim_lights(client: Any) -> Any:
+    return svc_of(client).devices.get("lights")
+
+
+def test_a_main_socket_cannot_select_a_hidden_look(make_settings: Callable[..., Settings]) -> None:
+    with kiosk_client(make_settings) as client:
+        _hide_from_main(client, "full", "off")
+        pair(client)
+        sent_before = len(_sim_lights(client).history)
+        with client.websocket_connect("/ws/panel/main") as ws:
+            hello(ws)
+            for op in ("select", "force_select"):
+                ws.send_json({"type": "cmd", "id": 7, "control": "room.lights", "op": op, "value": "half"})
+                ack = recv_until(ws, lambda m: m["type"] == "ack")[-1]
+                assert ack["ok"] is False and ack["code"] == "forbidden"
+                assert ack["error"] in ("Not available here", "Re-send needs the advanced page")
+            ws.send_json({"type": "cmd", "id": 8, "control": "room.lights", "op": "select", "value": "half"})
+            ack = recv_until(ws, lambda m: m["type"] == "ack")[-1]
+            assert (ack["ok"], ack["code"], ack["error"]) == (False, "forbidden", "Not available here")
+        assert len(_sim_lights(client).history) == sent_before  # nothing reached the device
+
+
+def test_a_hidden_look_never_reaches_a_main_socket(make_settings: Callable[..., Settings]) -> None:
+    """Neither the key nor the label of a look the main placement hides reaches a main socket: not in
+    the snapshot, not in a ``state`` push while it is active, not in an ack warning about it. The
+    admin socket (and the audit row) keep the full text."""
+    from automation_server.drivers.base import RecallIncomplete
+
+    with kiosk_client(make_settings) as client:
+        svc = svc_of(client)
+        control = svc.repo.get_control("room.lights")
+        assert control is not None
+        params = control.params.model_copy(update={"settle_s": 0.0})
+        svc.repo.upsert_control(control.model_copy(update={"params": params}))
+        _hide_from_main(client, "full", "off")
+        assert svc.controls.viewer_options("main", "room.lights", advanced=False) == {"full", "off"}
+        pair(client)
+        frames: list[dict[str, Any]] = []
+        with client.websocket_connect("/ws/panel/main") as ws:
+            frames.append(hello(ws))
+            # the advanced placement (or the desk) brings up Presentation: hidden on main
+            result = client.portal.call(
+                svc.controls.command, Actor.system(), "room.lights", "select", "presentation"
+            )
+            assert result.ok
+            pushes = recv_until(ws, lambda m: m["type"] == "state" and m["status"] == "confirmed")
+            frames += pushes
+            push = pushes[-1]
+            assert push["control"] == "room.lights" and push["value"] is None and push["other"] is True
+            # a second look comes on next to it: the mixed message names only what main shows
+            _sim_lights(client).inject_external("/look/full", True)
+            frames += recv_until(ws, lambda m: m["type"] == "state" and m.get("mixed") is True)
+            assert frames[-1]["error"] == "Several looks running: Full, another look"
+            ws.send_json({"type": "hello", "build": "test", "section": "main"})
+            frames.append(recv_until(ws, lambda m: m["type"] == "snapshot")[-1])
+            assert frames[-1]["state"]["room.lights"]["other"] is False  # Full (shown) is the newest
+            # a recall that cannot stop the hidden look: the ack warning does not name it
+            lights = _sim_lights(client)
+            original = lights.recall
+
+            async def recall(address: str, *, group: Any = ()) -> None:
+                await original(address, group=[g for g in group if g != "/look/presentation"])
+                raise RecallIncomplete("could not stop it", started=True, unstopped=["/look/presentation"])
+
+            lights.recall = recall
+            ws.send_json({"type": "cmd", "id": 9, "control": "room.lights", "op": "select", "value": "off"})
+            frames += recv_until(ws, lambda m: m["type"] == "ack")
+            ack = frames[-1]
+            assert ack["ok"] is True and ack["error"] == "Look applied, but another look could not be stopped"
+            frames += recv_until(ws, lambda m: m["type"] == "state" and m["control"] == "room.lights")
+        for frame in frames:
+            text = json.dumps(frame)
+            assert "presentation" not in text.lower(), frame
+        full = svc.controls.snapshot(["room.lights"])["room.lights"]
+        assert full.error is not None and "Presentation" in full.error  # admin surfaces: the full text
+        # an elevated advanced-page viewer's placement shows every look: it gets the full text
+        assert svc.controls.panel_state("main", "room.lights", full, advanced=True).error == full.error

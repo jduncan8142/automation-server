@@ -196,8 +196,9 @@ def state_from_panel(placements: Sequence[Placement], controls: Mapping[str, Con
 
 
 def _stored_looks(placement: Placement, control: Control | None) -> tuple[str, ...] | None:
-    """The boxes to tick for a stored placement: what it really shows (unknown keys dropped; a filter
-    with no known key shows every look, :meth:`Placement.shown_options`)."""
+    """The boxes to tick for a stored placement: what it really shows (unknown keys dropped). A filter
+    with no known key fails closed (:meth:`Placement.shown_options`): no box is ticked, and saving asks
+    for a choice instead of quietly showing every look."""
     if control is None or control.kind is not ControlKind.SCENE_GROUP:
         return None
     filtered = placement.option_filter(control)
@@ -646,6 +647,16 @@ def _looks(prefix: str, row: PlacementRow, control: Control) -> Any:
             cls="hint",
             id=hint_id,
         ),
+        P(
+            Icon("alert-triangle"),
+            Span(
+                "This page shows no look of this control (its looks were renamed or removed): "
+                "tick the ones to show."
+            ),
+            cls="field-note is-warn",
+        )
+        if row.looks == () and "opt" not in row.errors
+        else "",
         _err(row, "opt", looks_id),
         cls="field place-looks",
         id=looks_id,

@@ -21,7 +21,10 @@
  *
  * A placement may show only some of the control's looks. When the live look is not one of the tiles
  * (it was chosen elsewhere, e.g. on the advanced page), no tile is active and the group's
- * `[data-other-look]` note ("Another look is active") is shown; tapping any tile selects as usual.
+ * `[data-other-look]` note ("Another look is active") is shown; tapping any tile selects as usual. The
+ * server never sends a hidden look's key: the state then says `value: null, other: true`. A tile
+ * whose look runs next to another one (`status: 'error', mixed: true`) shows active, "Active, another
+ * look still on".
  * The `[data-look-note]` line shows the state's message (lookNote: "Previous look still running: …",
  * "Look applied, but these could not be stopped: …", "Not confirmed by …").
  *
@@ -34,11 +37,17 @@ export const HOLD_MS = 800;
 export const NUDGE_MS = 340;
 export const HINT_MS = 1400;
 const LIVE_STATUSES = new Set(['pending', 'confirmed', 'assumed']);
-const STATE_CLASSES = ['is-active', 'is-assumed', 'is-pending', 'is-error', 'is-unavailable'];
+const STATE_CLASSES = ['is-active', 'is-assumed', 'is-pending', 'is-error', 'is-mixed', 'is-unavailable'];
+export const MIXED_TILE_TEXT = 'Active, another look still on';
+
+/** The look runs: pending, confirmed or assumed, or a mixed error (it runs next to another look). */
+function lookRuns(state) {
+  return LIVE_STATUSES.has(state?.status) || (state?.status === 'error' && state?.mixed === true);
+}
 
 /**
  * How one tile looks for a control state (mirrors controls.tile_state in Python).
- * state: {value, status, available}; opts: {broken, offlineText, hold}
+ * state: {value, status, available, mixed}; opts: {broken, offlineText, hold}
  */
 export function tileView(key, state, { broken = false, offlineText = 'Offline', hold = false } = {}) {
   const value = state?.value ?? null;
@@ -51,6 +60,10 @@ export function tileView(key, state, { broken = false, offlineText = 'Offline', 
       case 'pending':
         return { classes: ['is-pending'], text: 'Sending…', pressed: true, disabled: false };
       case 'error':
+        if (state?.mixed === true) {
+          // it runs, next to another look
+          return { classes: ['is-active', 'is-mixed'], text: MIXED_TILE_TEXT, pressed: true, disabled: false };
+        }
         return { classes: ['is-error'], text: 'Not confirmed', pressed: false, disabled: false };
       case 'assumed':
         return { classes: ['is-active', 'is-assumed'], text: 'Active', pressed: true, disabled: false };
@@ -62,13 +75,14 @@ export function tileView(key, state, { broken = false, offlineText = 'Offline', 
 }
 
 /**
- * True when the live look (pending, confirmed or assumed) is none of `keys`, the looks this group shows
- * (mirrors controls.other_look_active in Python).
+ * True when the live look (pending, confirmed or assumed, or a mixed error) is none of `keys`, the
+ * looks this group shows: the server's `other` sentinel (a look this placement hides; its key is never
+ * sent), or a value that is no tile. False without tiles (mirrors controls.other_look_active in Python).
  */
 export function otherLookActive(keys, state, { broken = false } = {}) {
-  const value = state?.value;
-  if (broken || state?.available === false || typeof value !== 'string') return false;
-  return LIVE_STATUSES.has(state?.status) && !keys.includes(value);
+  if (broken || state?.available === false || keys.length === 0 || !lookRuns(state)) return false;
+  if (state?.other === true) return true;
+  return typeof state?.value === 'string' && !keys.includes(state.value);
 }
 
 /**
@@ -80,9 +94,13 @@ export function lookNote(state, { broken = false } = {}) {
   return state.error;
 }
 
-/** True when tapping `key` must not send anything (it is already active, pending or assumed). */
+/**
+ * True when tapping `key` must not send anything: it is already active, pending or assumed, or runs
+ * next to another look (a mixed error). Never for the `other` sentinel (a hidden look is live).
+ */
 export function isRepeatTap(key, state) {
-  return state?.value === key && LIVE_STATUSES.has(state?.status) && state?.available !== false;
+  if (state?.other === true || state?.available === false) return false;
+  return state?.value === key && lookRuns(state);
 }
 
 /** Per-element tap guard: allow at most one activation per `ms`. */

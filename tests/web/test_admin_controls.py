@@ -203,6 +203,25 @@ def test_create_scene_group_with_options_and_bindings(admin: TestClient, rec: Re
     assert 'list="dl-lights-recall"' in page
 
 
+def test_a_scene_group_s_settle_time_is_edited_and_validated(admin: TestClient) -> None:
+    """Issue #13: ``settle_s`` (about the longest fade-out between looks) is a scene-group setting of
+    the control editor: empty = the default (3 s), 0–60 s, kept through a save."""
+    svc = svc_of(admin)
+    assert admin.post("/admin/controls/new", data=scene_form(), headers=HX).status_code == 204
+    control = svc.repo.get_control("room.blinds")
+    assert control is not None and control.params.settle_s == 3.0
+    page = admin.get("/admin/controls/room.blinds").text
+    assert 'name="settle_s"' in page and "longest fade-out" in page
+    bad = admin.post("/admin/controls/room.blinds", data={**scene_form(), "settle_s": "90"}, headers=HX)
+    assert "Enter 0–60 seconds" in bad.text
+    ok = admin.post("/admin/controls/room.blinds", data={**scene_form(), "settle_s": "6.5"}, headers=HX)
+    assert ok.status_code in (200, 204), ok.text
+    assert svc.repo.get_control("room.blinds").params.settle_s == 6.5  # type: ignore[union-attr]
+    assert 'value="6.5"' in admin.get("/admin/controls/room.blinds").text
+    level = admin.get("/admin/controls/room.volume").text
+    assert 'id="f-settle_s"' not in level  # levels and mutes have no settle time
+
+
 @pytest.mark.parametrize(
     ("overrides", "message"),
     [

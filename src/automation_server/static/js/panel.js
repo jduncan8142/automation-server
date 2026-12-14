@@ -15,8 +15,10 @@
  *   changes optimistically and reverts when the `ack` says no (with a toast), when it cannot be sent
  *   (offline: a toast, never a silent tap) or when the connection drops before the ack. An `ok` ack
  *   that carries an `error` (and is not a no-op) was sent but not completely, e.g. "Look applied, but
- *   these could not be stopped: …": it becomes a warning toast. A tap on an unavailable level card
- *   says why in a toast.
+ *   these could not be stopped: …": it becomes a warning toast; a no-op ack with an `error` ("That
+ *   look is already on") an info toast. Scene-group states carry `other` (a look this placement hides
+ *   is live: `value` is null, the key is never sent) and `mixed` (the shown look runs next to another
+ *   one). A tap on an unavailable level card says why in a toast.
  * - Faders: level cards render a vertical fader and a horizontal twin for portrait panels (CSS shows
  *   one). Server values and mute state go only to the faders on screen, so a hidden twin never writes
  *   the shared readout during a drag; a resize or a tab switch re-syncs the newly shown ones. A
@@ -252,7 +254,15 @@ export class PanelApp {
     if (!this.model.controls[id]) return;
     const current = this.state.get(id);
     if (!isFresh(current, msg.seq)) return;
-    const next = { value: msg.value, status: msg.status, available: msg.available, seq: msg.seq, error: msg.error ?? null };
+    const next = {
+      value: msg.value,
+      status: msg.status,
+      available: msg.available,
+      seq: msg.seq,
+      error: msg.error ?? null,
+      other: msg.other === true, // a look this placement hides is live (its key is never sent)
+      mixed: msg.mixed === true, // the shown look runs next to another one
+    };
     this.state.set(id, next);
     if (next.status === 'error' && current?.status !== 'error') {
       const sent = this.sentAt.get(id);
@@ -339,14 +349,17 @@ export class PanelApp {
       { control, op: 'select', value: key },
       {
         revert: () => this.#restore(control, before),
-        // a no-op changes nothing on the server, so no state message follows: show its state again
+        // a no-op changes nothing on the server, so no state message follows: show its state again;
+        // one with a reason ("That look is already on": a pulse would turn it off) says why
         onOk: (ack) => {
-          if (ack.noop) this.#restore(control, before);
+          if (!ack.noop) return;
+          this.#restore(control, before);
+          if (ack.error) this.toast(`${this.#label(control)}: ${ack.error}`, 'info');
         },
       },
     );
     if (!sent) return false;
-    this.#optimistic(control, { ...before, value: key, status: 'pending', error: null });
+    this.#optimistic(control, { ...before, value: key, status: 'pending', error: null, other: false, mixed: false });
     return true;
   }
 
@@ -496,7 +509,7 @@ export class PanelApp {
         // Re-send recovers a wrong *assumed* look; a confirmed one is never re-pulsed (it would toggle off)
         // unless the control re-applies looks harmlessly, and a look this placement does not show is
         // never re-sent from here (the server refuses it)
-        const shown = (entry.options ?? []).some((o) => o.key === s.value);
+        const shown = s.other !== true && (entry.options ?? []).some((o) => o.key === s.value);
         const confirmed = s.status === 'confirmed' && !entry.reapply;
         btn.disabled = !up || typeof s.value !== 'string' || !shown || confirmed || busy;
         btn.classList.toggle('is-pending', busy);

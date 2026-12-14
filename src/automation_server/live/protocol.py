@@ -18,6 +18,15 @@ restarts too.
 **Panel sockets get no technical detail.** ``health`` messages and snapshot health sent to panel
 sockets are built with ``include_detail=False`` (status only); the admin socket gets the detail.
 
+**Scene groups on panel sockets** (issue #13). A panel socket gets a scene group as the placement it
+operates shows it (``core.looks.panel_view``): when the live look is one that placement hides, ``value``
+is ``null`` and ``other`` is ``true`` — the "another look" sentinel; the hidden key is never sent. A
+mixed-look ``error`` names only shown looks ("Previous look still running", "Several looks running:
+Full, another look", …). ``mixed`` is ``true`` for a scene group in ERROR because other looks run next
+to the shown one (that look itself is reported running: panels show its tile active with a warning).
+Both fields default to ``false`` and older clients ignore them (``null`` was already a valid value);
+admin sockets always get the real value and full text.
+
 **Ack codes.** ``ack.code`` is the machine-readable failure (:data:`CommandCode`: ``forbidden``,
 ``unknown_control``, ``invalid``, ``broken``, ``unavailable``, ``device_error``, ``rate``) and
 ``ack.error`` the human-readable text a panel may show in a toast.
@@ -208,6 +217,10 @@ class StatePayload(_Msg):
     origin: str | None = None
     seq: int
     error: str | None = None
+    other: bool = False
+    """Panel sockets: the live look is one this placement hides (``value`` is then ``null``)."""
+    mixed: bool = False
+    """ERROR because other looks run next to the shown (running) one."""
 
 
 class HealthPayload(_Msg):
@@ -243,6 +256,10 @@ class StateMsg(_Msg):
     origin: str | None = None
     seq: int
     error: str | None = None
+    other: bool = False
+    """See :class:`StatePayload`."""
+    mixed: bool = False
+    """See :class:`StatePayload`."""
 
 
 class HealthMsg(_Msg):
@@ -378,6 +395,8 @@ def state_payload(state: ControlState) -> StatePayload:
         origin=state.origin,
         seq=state.seq,
         error=state.error,
+        other=state.other,
+        mixed=state.mixed,
     )
 
 
@@ -390,6 +409,8 @@ def state_message(control_id: str, state: ControlState) -> StateMsg:
         origin=state.origin,
         seq=state.seq,
         error=state.error,
+        other=state.other,
+        mixed=state.mixed,
     )
 
 

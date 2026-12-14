@@ -30,6 +30,7 @@ port = 10023
 id = "gym.lights"
 kind = "scene_group"
 label = "Lights"
+# settle_s = 3                 # about the longest fade-out between looks (s): a crossfade, not an error
 
 [[controls.options]]
 key = "full"

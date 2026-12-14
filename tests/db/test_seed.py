@@ -222,6 +222,19 @@ def test_placement_look_filter_is_checked() -> None:
     assert issues and not [i for i in issues if i.is_error] and "'disco'" in issues[0].message
 
 
+def test_a_scene_group_settle_time_round_trips(repo: Repo) -> None:
+    """``settle_s`` (about the longest fade-out between looks) is a top-level control key like the
+    other params; the default (3 s) is not exported, a set value is, and a bad one is refused."""
+    site = seed.parse_seed_text(LOOKS.replace('label = "Lights"\n', 'label = "Lights"\nsettle_s = 6.5\n', 1))
+    assert site.control("a.lights").params.settle_s == 6.5  # type: ignore[union-attr]
+    seed.import_site(repo, site)
+    exported = tomllib.loads(seed.export_text(repo))
+    assert [c.get("settle_s") for c in exported["controls"]] == [6.5]
+    assert seed.parse_seed_text(LOOKS).control("a.lights").params.settle_s == 3.0  # type: ignore[union-attr]
+    with pytest.raises(seed.SeedError):
+        seed.parse_seed_text(LOOKS.replace('label = "Lights"\n', 'label = "Lights"\nsettle_s = -1\n', 1))
+
+
 def test_import_site_runs_the_validator(repo) -> None:  # type: ignore[no-untyped-def]
     """``import_site`` refuses a SiteConfig with validation errors even if it skipped the parser."""
     good = seed.parse_seed_text(BASE)

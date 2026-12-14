@@ -717,11 +717,39 @@ async def test_a_reload_that_hides_a_look_applies_to_a_queued_select(
     assert [c[0] for c in hang.calls] == ["/look/full"]
 
 
-async def test_a_stale_look_filter_shows_every_look(make_harness: HarnessFactory) -> None:
-    """A filter whose keys all disappeared (an option was renamed) falls back to every look, with a
-    ``placement_options`` warning, instead of an empty tile grid."""
+async def test_a_stale_look_filter_fails_closed(make_harness: HarnessFactory) -> None:
+    """A filter whose keys all disappeared (an option was renamed) shows no look on that placement and
+    grants none — every select through it is refused — with a panel-scoped ``placement_options``
+    warning; the control is not broken and the other placement keeps working."""
     h = await make_harness(filtered_site("gone"))
-    assert "placement_options" in [i.code for i in h.svc.report.warnings]
+    warnings = [i for i in h.svc.report.warnings if i.code == "placement_options"]
+    assert warnings and all(i.control_id is None and i.panel_slug == "main" for i in warnings)
     assert "placement_options" not in [i.code for i in h.svc.report.errors]
     assert LIGHTS not in h.svc.broken()
-    assert (await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, "half")).ok
+    for key in ("full", "half", "off", "gone"):
+        refused = await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, key)
+        assert refused.code == "forbidden" and refused.error == HIDDEN_OPTION, key
+    assert h.svc.viewer_options("main", LIGHTS, advanced=False) == frozenset()
+    assert sent(h.sim("lights")) == []
+    # an elevated actor whose *advanced* placement fails closed cannot re-send through it either
+    adv = with_panel(
+        demo_site(),
+        "main",
+        Placement(control=LIGHTS),
+        Placement(control=LIGHTS, section=Section.ADVANCED, options=("gone",)),
+    )
+    h2 = await make_harness(adv)
+    resend = await h2.svc.resend(panel_actor(elevated=True), LIGHTS)
+    assert (resend.code, resend.error) == ("forbidden", HIDDEN_OPTION)
+    forced = await h2.svc.command(panel_actor(elevated=True), LIGHTS, CommandOp.FORCE_SELECT, "full")
+    assert forced.code == "forbidden"
+    # the advanced placement (no filter) and admins still reach every look
+    assert (await h.svc.command(panel_actor(elevated=True), LIGHTS, CommandOp.SELECT, "half")).ok
+    assert h.svc.viewer_options("main", LIGHTS, advanced=True) is None
+
+
+async def test_a_partly_stale_look_filter_keeps_working_with_the_rest(make_harness: HarnessFactory) -> None:
+    h = await make_harness(filtered_site("gone", "off"))
+    assert h.svc.viewer_options("main", LIGHTS, advanced=False) == frozenset({"off"})
+    assert (await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, "off")).ok
+    assert (await h.svc.command(panel_actor(), LIGHTS, CommandOp.SELECT, "full")).code == "forbidden"

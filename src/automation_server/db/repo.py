@@ -251,8 +251,11 @@ def _loads(value: str | None, default: Any = None) -> Any:
 
 def _placement_options(raw: str | None, where: str) -> tuple[str, ...] | None:
     """A placement's stored look filter (``panel_controls.options``): a JSON list of option keys, NULL
-    = every option. A malformed value is logged and read as NULL (every look), never an error: one bad
-    row must not stop ``load_site``. Unknown keys stay (``shape_issues`` reports them)."""
+    = every option. A malformed value (or an empty list) is logged and read as ``()`` — the
+    fail-closed marker: the placement shows no look and grants none ("Needs setup",
+    :meth:`~automation_server.core.model.Placement.shown_options`) — never as "every look" and never
+    as an error: one bad row must not stop ``load_site`` nor reveal hidden looks. Unknown keys stay
+    (``shape_issues`` reports them)."""
     if raw is None:
         return None
     try:
@@ -265,8 +268,8 @@ def _placement_options(raw: str | None, where: str) -> tuple[str, ...] | None:
         and all(isinstance(k, str) and OPTION_KEY_RE.fullmatch(k) for k in value)
     ):
         return tuple(value)
-    log.warning("%s: ignoring malformed look filter %r (showing every option)", where, raw[:80])
-    return None
+    log.warning("%s: malformed look filter %r: showing no look until it is set again", where, raw[:80])
+    return ()
 
 
 def _id(value: int | None) -> int:

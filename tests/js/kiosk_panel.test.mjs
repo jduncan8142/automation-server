@@ -354,6 +354,33 @@ test('Re-send stays disabled while a look this placement does not show is active
   assert.equal(btn.disabled, false);
 });
 
+test('the hidden-look sentinel keeps Re-send disabled and reaches the tile group', () => {
+  const extra = (doc) => {
+    doc.body.append(h(doc, 'button', { class: 'btn btn-resend', 'data-resend': 'room.lights' }, 'Re-send'));
+  };
+  const { app, doc } = page('advanced', { extra });
+  const btn = doc.querySelector('[data-resend]');
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'assumed', available: true, seq: 11 });
+  assert.equal(btn.disabled, false);
+  app.onMessage({ type: 'state', control: 'room.lights', value: null, other: true, status: 'assumed', available: true, seq: 12 });
+  assert.equal(btn.disabled, true, 'a look this placement hides is live: nothing of ours to re-send');
+  assert.equal(app.state.get('room.lights').other, true);
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'error', mixed: true, available: true, seq: 13 });
+  assert.equal(app.state.get('room.lights').mixed, true);
+  assert.equal(app.state.get('room.lights').other, false);
+});
+
+test('a no-op select with a reason says why (a running look on a toggle path is never pulsed)', () => {
+  const { app, tile, toasts } = page();
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'error', mixed: true, available: true, seq: 11 });
+  tile('off').click();
+  assert.deepEqual(app.live.sent.at(-1), { control: 'room.lights', op: 'select', value: 'off', type: 'cmd', id: 1 });
+  app.onMessage({ type: 'ack', id: 1, ok: true, applied: 'off', noop: true, error: 'That look is already on' });
+  assert.equal(toasts.at(-1).kind, 'info');
+  assert.match(toasts.at(-1).message, /That look is already on/);
+  assert.ok(!tile('off').classList.contains('is-pending'), 'its optimistic state is undone');
+});
+
 test('server values go only to the fader on screen, never to its hidden twin', () => {
   let twin;
   const twinUpdates = [];

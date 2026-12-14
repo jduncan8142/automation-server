@@ -10,9 +10,9 @@ Seed format (TOML 1.0, as parsed by ``tomllib``)::
     secret = "file:console_password"     # a *reference*; secret values never enter the DB
 
     [[controls]]                         # id, kind, label, icon?, bindings? + params
-    id = "main.volume"                   # params: display, step, hard_max, reassert_on
-    kind = "level"
-    display = "x32_db"
+    id = "main.volume"                   # params: display, step, hard_max, reassert_on, settle_s
+    kind = "level"                       #   (settle_s: scene_group only, seconds, default 3: about
+    display = "x32_db"                   #   the longest fade-out between looks; 0..60)
     bindings = [{ device = "x32", address = "/main/st/mix/fader" }]
 
     [[controls.options]]                 # scene_group only: key, label, icon?, confirm?, bindings
@@ -23,7 +23,8 @@ Seed format (TOML 1.0, as parsed by ``tomllib``)::
     main = [                             #   options? (scene_group: the option keys shown; omit = all)
       { control = "main.volume", mute = "main.mute", max_level = 0.75 },
       { control = "main.lights", options = ["full", "off"] },
-    ]
+    ]                                    # (a list none of whose keys exists fails closed: no look
+                                         #  shown there, "Needs setup"; an empty list is refused)
     advanced = [{ control = "main.volume", max_level = 0.875, label_override = "Main" }]
 
 Parsing validates the structure (pydantic models) and the data-only checks

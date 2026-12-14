@@ -23,6 +23,12 @@
   - ``recall_group_note`` (str, default ""): non-empty when the driver ignores ``group`` and
     exclusivity has to come from the device itself; the validator shows it once per scene group.
   - ``can_confirm(address)`` (see ``ControlService`` §7.3 step 5).
+  - ``command_points(points)``: after every ``watch()``, the service passes every address the driver
+    is sent commands at (``{address: kind}``, broken controls included), so a driver can check them
+    before a show instead of mid-command (``qlcplus.ws`` resolves its looks' functions at connect and
+    on every catalog refresh and reports the ones it cannot serve as binding errors; it also drops
+    stops owed to addresses nothing binds any more). ``BaseDriver`` keeps them in
+    :attr:`BaseDriver.commanded`.
 
 - *Incomplete recalls.* A recall that started the target but could not stop every ``group`` member
   (an unresolvable member, or the link dropped between the start and the stops) raises
@@ -385,6 +391,7 @@ class BaseDriver:
         self._sink: Sink | None = None
         self._health = DeviceHealth(Health.UNKNOWN)
         self._watched: dict[str, AddressKind] = {}
+        self._commanded: dict[str, AddressKind] | None = None
         self._binding_errors: dict[str, str] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
 
@@ -415,6 +422,15 @@ class BaseDriver:
     @property
     def watched(self) -> Mapping[str, AddressKind]:
         return self._watched
+
+    def command_points(self, points: Mapping[str, AddressKind]) -> None:
+        """Every address commands are sent to (optional hook, see the module docstring)."""
+        self._commanded = dict(points)
+
+    @property
+    def commanded(self) -> Mapping[str, AddressKind] | None:
+        """The last :meth:`command_points` set (None until the service sent one)."""
+        return self._commanded
 
     async def recall(self, address: str, *, group: Sequence[str] = ()) -> None:
         raise NotSupported(f"{self.kind}: recall")

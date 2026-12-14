@@ -300,7 +300,8 @@ def test_main_page_renders_only_the_placement_looks(make_settings: Callable[...,
         assert [o["key"] for o in model["controls"]["room.lights"]["options"]] == ["full", "off"]
         note = re.search(r"<p[^>]*\bdata-other-look\b[^>]*>", page)
         assert note and " hidden" in note.group(0) and "Another look is active" in page
-        # a hidden look chosen elsewhere: the real key in the state, a group note, no tile active
+        # a hidden look chosen elsewhere: the "another look" sentinel (never its key), a group note, no
+        # tile active
         svc = svc_of(client)
         result = client.portal.call(svc.controls.command, Actor.system(), "room.lights", "select", "half")
         assert result.ok
@@ -311,7 +312,9 @@ def test_main_page_renders_only_the_placement_looks(make_settings: Callable[...,
             'aria-pressed="true"'
             not in page.split('data-scene-group="room.lights"')[1].split("</section>")[0]
         )
-        assert model_of(page)["state"]["room.lights"]["value"] == "half"
+        lights = model_of(page)["state"]["room.lights"]
+        assert lights["value"] is None and lights["other"] is True
+        assert '"half"' not in json.dumps(model_of(page)) and "Half Room" not in page
 
 
 # --------------------------------------------------------------------------- clean looks (issue #13 part 2)
@@ -322,25 +325,87 @@ async def _settled(fn: Callable[[], Any]) -> Any:
     return fn()
 
 
+def _no_settle(client: TestClient) -> None:
+    """The demo lights report a mix at once (``settle_s = 0``): these tests run on real time."""
+    svc = svc_of(client)
+    control = svc.repo.get_control("room.lights")
+    assert control is not None
+    svc.repo.upsert_control(
+        control.model_copy(update={"params": control.params.model_copy(update={"settle_s": 0.0})})
+    )
+    client.portal.call(svc.controls.reload)  # type: ignore[union-attr]
+
+
+def _mix(client: TestClient, *addresses: str) -> ControlState:
+    svc = svc_of(client)
+    lights = svc.devices.get("lights")
+    for address in addresses:
+        lights.inject_external(address, True)  # type: ignore[union-attr]
+    return client.portal.call(_settled, lambda: svc.controls.snapshot(["room.lights"])["room.lights"])  # type: ignore[union-attr]
+
+
 def test_several_looks_running_show_a_message_on_the_scene_group(
     make_settings: Callable[..., Settings],
 ) -> None:
     with kiosk_client(make_settings) as client:
+        _no_settle(client)
         pair(client)
         page = _get(client).text
         note = re.search(r"<p[^>]*\bdata-look-note\b[^>]*>", page)
         assert note and " hidden" in note.group(0)  # nothing to say
-        svc = svc_of(client)
-        lights = svc.devices.get("lights")
-        lights.inject_external("/look/full", True)  # type: ignore[union-attr]
-        lights.inject_external("/look/half", True)  # type: ignore[union-attr]  # a second look at the desk
-        state = client.portal.call(_settled, lambda: svc.controls.snapshot(["room.lights"])["room.lights"])  # type: ignore[union-attr]
+        state = _mix(client, "/look/full", "/look/half")  # a second look at the desk
         assert state.status is Status.ERROR and state.error == "Several looks running: Half Room, Full"
         page = _get(client).text
         note = re.search(r"<p[^>]*\bdata-look-note\b[^>]*>.*?</p>", page, re.S)
         assert note and " hidden" not in note.group(0).split(">")[0]
         assert "Several looks running: Half Room, Full" in note.group(0)
-        assert model_of(page)["state"]["room.lights"]["error"] == "Several looks running: Half Room, Full"
+        model = model_of(page)["state"]["room.lights"]
+        assert model["error"] == "Several looks running: Half Room, Full" and model["mixed"] is True
+        # the shown look runs: its tile is active with a warning, not "Not confirmed"
+        tile = re.search(r'<button[^>]*data-option="half"[^>]*>', page)
+        assert tile and "is-active is-mixed" in tile.group(0)
+        assert "Active, another look still on" in page and "Not confirmed" not in page
+
+
+def test_hidden_looks_never_reach_a_filtered_page_in_mixed_messages(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """Issue #13 hard requirement: a look hidden from the main section is named nowhere on it — not in
+    the HTML, not in the model JSON — even when it runs next to a shown one (a generic word instead)."""
+    with kiosk_client(make_settings) as client:
+        _no_settle(client)
+        _filter_main_lights(client, "full", "off")
+        pair(client)
+        state = _mix(client, "/look/full", "/look/presentation")  # Presentation is hidden on main
+        assert state.error == "Several looks running: Presentation, Full"  # admin surfaces: every label
+        page = _get(client).text
+        main = page.split('data-scene-group="room.lights"')[1].split("</section>")[0]
+        markup = re.sub(
+            r'<script type="application/json" id="panel-model">.*?</script>', "", page, flags=re.S
+        )
+        assert "presentation" not in markup.lower()
+        assert "Several looks running: Full, another look" in main
+        model = model_of(page)["state"]["room.lights"]
+        assert model == {**model, "value": None, "other": True, "mixed": True}
+        everything = model_of(page)
+        del everything["presentation"]  # the health presentation table (a word, not the look)
+        assert "presentation" not in json.dumps(everything).lower()
+        assert re.search(r"<p[^>]*\bdata-other-look\b[^>]*>", page).group(0).count(" hidden") == 0  # type: ignore[union-attr]
+
+
+def test_a_fail_closed_look_filter_shows_no_tiles_and_needs_setup(
+    make_settings: Callable[..., Settings],
+) -> None:
+    with kiosk_client(make_settings) as client:
+        _filter_main_lights(client, "renamed")  # every listed look is gone
+        pair(client)
+        page = _get(client).text
+        group = page.split('data-scene-group="room.lights"')[1].split("</section>")[0]
+        assert "data-option=" not in group and 'data-count="0"' in group
+        assert "data-needs-looks" in group and "Needs setup" in group
+        assert model_of(page)["controls"]["room.lights"]["options"] == []
+        svc = svc_of(client)
+        assert "room.lights" not in svc.controls.broken()  # only this section needs setup
 
 
 def test_repeat_taps_re_apply_where_every_look_driver_allows_it(

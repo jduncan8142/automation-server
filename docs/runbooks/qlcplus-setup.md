@@ -64,6 +64,10 @@ The seed's `function:<name>` feedback bindings must match these names exactly
 6. Panels that show only some looks (a placement's `options`, the "looks shown" boxes in the layout
    editor) still need **every** look's button in the same Solo Frame, hidden ones included: over OSC the
    Solo Frame is what turns the old look off. Keep all of a room's looks in one scene group control.
+7. Set the scene group's **settle time** (`settle_s`, Admin → Controls → the lights → Behaviour; default
+   3 s) to about the longest fade-out between your looks. While the old look fades out the panels show
+   the new one without a warning; only a look still running after that reads "Previous look still
+   running" (Q9, Q13 in [hardware-acceptance.md](hardware-acceptance.md) measure it on site).
 
 **UNVERIFIED:** the pulse on a Toggle button inside a Solo Frame on your `.qxw`, and slider "values
 catching" ignoring input. Test both.

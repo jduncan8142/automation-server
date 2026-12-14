@@ -8,7 +8,8 @@ edit operation posts the whole form with an ``op`` and gets the re-rendered edit
   ``rm-ob:<i>:<j>`` (bindings of option ``i``).
 - Field names: ``id``, ``kind``, ``label``, ``icon``, ``display``, ``step`` (% of travel), ``hard_max``
   (in the display unit, with ``hard_max_law`` saying which unit the text was typed in), ``reassert_on``
-  (repeated), ``opt-count``, ``opt-<i>-key|label|icon|confirm``, ``opt-<i>-b-count``,
+  (repeated), ``settle_s`` (scene groups: the settle window in seconds, about the longest fade-out
+  between looks), ``opt-count``, ``opt-<i>-key|label|icon|confirm``, ``opt-<i>-b-count``,
   ``opt-<i>-b-<j>-device|address|role|min|max|params``, ``b-count``, ``b-<j>-…``. ``params`` is a
   hidden JSON object that carries a binding's driver parameters through the editor unchanged.
 - Nothing is silently dropped: a control with more options or bindings than the editor handles
@@ -55,6 +56,8 @@ from automation_server.core.issues import Issue, Severity
 from automation_server.core.mapping import clamp01, x32_float_to_db
 from automation_server.core.model import (
     CONTROL_ID_RE,
+    DEFAULT_SETTLE_S,
+    MAX_SETTLE_S,
     Binding,
     BindingRole,
     ConfirmMode,
@@ -150,6 +153,8 @@ class ControlDraft:
     step: str = "1"
     hard_max: str = ""
     reassert_on: list[str] = field(default_factory=list)
+    settle: str = ""
+    """Scene groups: ``params.settle_s`` in seconds ('' = the default)."""
     options: list[OptionDraft] = field(default_factory=list)
     bindings: list[BindingDraft] = field(default_factory=list)
     errors: dict[str, str] = field(default_factory=dict)
@@ -240,6 +245,7 @@ def draft_from_control(control: Control) -> ControlDraft:
         step=_num(round(params.step * 100.0, 4)),
         hard_max=_level_text(params.hard_max, params.display),
         reassert_on=list(params.reassert_on),
+        settle="" if params.settle_s == DEFAULT_SETTLE_S else _num(params.settle_s),
         options=[
             OptionDraft(
                 key=o.key,
@@ -303,6 +309,7 @@ def draft_from_form(form: FormData, *, fixed_id: str | None = None) -> ControlDr
         step=text_field(form, "step", max_len=16),
         hard_max=text_field(form, "hard_max", max_len=16),
         reassert_on=[v for v in form.getlist("reassert_on") if isinstance(v, str)][:32],
+        settle=text_field(form, "settle_s", max_len=16),
     )
     draft.bindings = _bindings_from_form(form, "b-", draft.overflow, "This control")
     typed_law = text_field(form, "hard_max_law", max_len=16)
@@ -489,11 +496,18 @@ def build_control(
         if unknown:
             draft.errors["reassert_on"] = f"Unknown device: {', '.join(unknown)}"
         params["reassert_on"] = tuple(dict.fromkeys(d for d in draft.reassert_on if d in devices))
+    elif draft.settle:
+        settle = _float(draft.settle)
+        if settle is None or not 0 <= settle <= MAX_SETTLE_S:
+            draft.errors["settle_s"] = f"Enter 0–{MAX_SETTLE_S:g} seconds"
+        else:
+            params["settle_s"] = settle
     try:
         control_params = ControlParams(**params)
     except ValidationError as exc:
         for key, message in _messages(exc).items():
-            draft.errors[key if key in ("step", "hard_max", "reassert_on") else "hard_max"] = message
+            known = ("step", "hard_max", "reassert_on", "settle_s")
+            draft.errors[key if key in known else "hard_max"] = message
         control_params = ControlParams()
     options: list[OptionModel] = []
     bindings: list[Binding] = []
@@ -1091,6 +1105,7 @@ _ERROR_TARGETS: Final[Mapping[str, str]] = {
     "kind": f"f-kind-{next(iter(KIND_LABELS)).value}",
     "step": "f-step",
     "hard_max": "f-hard_max",
+    "settle_s": "f-settle_s",
 }
 """Error key -> the field its error-summary entry links to (``reassert_on``, ``overflow``: none)."""
 
@@ -1131,13 +1146,41 @@ def _behaviour_card(draft: ControlDraft, devices: Sequence[Device], *, url: str)
     law = draft.law
     hidden = [Input(type="hidden", name="hard_max_law", value=law.value)]
     if kind is ControlKind.SCENE_GROUP:
-        return Div(
+        settle = Div(
+            Label("Settle time", fr="f-settle_s", cls="label"),
+            Div(
+                Input(
+                    type="text",
+                    inputmode="decimal",
+                    name="settle_s",
+                    id="f-settle_s",
+                    value=draft.settle,
+                    cls="input tnum",
+                    placeholder=_num(DEFAULT_SETTLE_S),
+                    **_aria(draft.errors, "settle_s", "f-settle_s", hint=True),
+                ),
+                Span("s", cls="input-suffix", aria_hidden="true"),
+                cls="input-group",
+            ),
+            P(
+                "About the longest fade-out between looks. Looks that still run side by side after a look "
+                "change are a crossfade for this long; after it, panels say “Previous look still running”. "
+                "0 = report it at once.",
+                cls="hint",
+                id="f-settle_s-hint",
+            ),
+            _err(draft.errors, "settle_s", "f-settle_s"),
+            cls="field",
+        )
+        return Card(
             *hidden,
             Input(type="hidden", name="display", value=draft.display),
             Input(type="hidden", name="step", value=draft.step),
             Input(type="hidden", name="hard_max", value=draft.hard_max),
             *(Input(type="hidden", name="reassert_on", value=d) for d in draft.reassert_on),
-            hidden=True,
+            Div(settle, cls="form-grid behaviour-grid"),
+            title="Behaviour",
+            cls="behaviour-card",
         )
     fields: list[Any] = []
     if kind is ControlKind.LEVEL:
@@ -1226,6 +1269,7 @@ def _behaviour_card(draft: ControlDraft, devices: Sequence[Device], *, url: str)
             Input(type="hidden", name="step", value=draft.step),
             Input(type="hidden", name="hard_max", value=draft.hard_max),
         ]
+    hidden.append(Input(type="hidden", name="settle_s", value=draft.settle))
     checks = [
         Label(
             Input(

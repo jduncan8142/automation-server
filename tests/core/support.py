@@ -151,9 +151,20 @@ class RecordingPublisher:
     advanced_only: dict[str, frozenset[str]] = field(default_factory=dict)
     devices: dict[str, frozenset[str]] = field(default_factory=dict)
     broken_published: set[str] = field(default_factory=set)
+    views: dict[str, Callable[[str, bool], ControlState]] = field(default_factory=dict)
+    """The last panel view callable per control (scene groups)."""
 
-    def publish_state(self, control_id: str, state: ControlState, *, broken: bool = False) -> None:
+    def publish_state(
+        self,
+        control_id: str,
+        state: ControlState,
+        *,
+        broken: bool = False,
+        view: Callable[[str, bool], ControlState] | None = None,
+    ) -> None:
         self.states.append((control_id, replace(state)))
+        if view is not None:
+            self.views[control_id] = view
         if broken:
             self.broken_published.add(control_id)
 
