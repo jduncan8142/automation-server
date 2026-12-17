@@ -10,17 +10,22 @@ Seed format (TOML 1.0, as parsed by ``tomllib``)::
     secret = "file:console_password"     # a *reference*; secret values never enter the DB
 
     [[controls]]                         # id, kind, label, icon?, bindings? + params
-    id = "main.volume"                   # params: display, step, hard_max, reassert_on
-    kind = "level"
-    display = "x32_db"
+    id = "main.volume"                   # params: display, step, hard_max, reassert_on, settle_s
+    kind = "level"                       #   (settle_s: scene_group only, seconds, default 3: about
+    display = "x32_db"                   #   the longest fade-out between looks; 0..60)
     bindings = [{ device = "x32", address = "/main/st/mix/fader" }]
 
     [[controls.options]]                 # scene_group only: key, label, icon?, confirm?, bindings
     key = "full"
 
     [[panels]]                           # slug, name, theme?, auth_mode?, allowed_cidrs?, settings?
-    slug = "main"
-    main = [{ control = "main.volume", mute = "main.mute", max_level = 0.75 }]
+    slug = "main"                        # placement keys: control, max_level?, mute?, label_override?,
+    main = [                             #   options? (scene_group: the option keys shown; omit = all)
+      { control = "main.volume", mute = "main.mute", max_level = 0.75 },
+      { control = "main.lights", options = ["full", "off"] },
+    ]                                    # (a list none of whose keys exists — or an empty list, as
+                                         #  export writes a filter stored broken — fails closed: no
+                                         #  look shown there, "Needs setup"; a placement_options warning)
     advanced = [{ control = "main.volume", max_level = 0.875, label_override = "Main" }]
 
 Parsing validates the structure (pydantic models) and the data-only checks
@@ -80,7 +85,7 @@ PARAM_KEYS: Final = frozenset(ControlParams.model_fields)
 PANEL_KEYS: Final = frozenset(
     {"slug", "name", "theme", "auth_mode", "allowed_cidrs", "settings", "main", "advanced"}
 )
-PLACEMENT_KEYS: Final = frozenset({"control", "max_level", "mute", "label_override"})
+PLACEMENT_KEYS: Final = frozenset({"control", "max_level", "mute", "label_override", "options"})
 
 HEADER: Final = (
     "# Site seed exported by automation-server. Import with:\n"
@@ -220,6 +225,8 @@ def _panel(raw: Any, index: int, errors: list[str]) -> dict[str, Any]:
             bad = set(item) - PLACEMENT_KEYS
             if bad:
                 errors.append(f"{where}: {section.value}[{position}] unknown keys {', '.join(sorted(bad))}")
+            # ``options = []`` is accepted: it fails closed (no look; shape_issues warns), which is how a
+            # filter stored broken exports, so such a backup still restores. Omit the key for every look.
             placements.append({**item, "section": section.value, "position": position})
     panel = {
         k: raw[k] for k in ("slug", "name", "theme", "auth_mode", "allowed_cidrs", "settings") if k in raw

@@ -334,21 +334,30 @@ class AuditLog:
         conn: str | None = None,
         holder: str | None = None,
         panel: str | None = None,
+        warning: str | None = None,
     ) -> None:
         """A ``control_command`` row; level values are coalesced per control and source (module
         docstring).
 
         ``previous`` is the control's value before this command, ``op`` the command op, ``conn`` the
         live connection id, ``holder`` the panel holder (browser) it came from and ``panel`` the panel
-        page a signed-in user sent it from."""
+        page a signed-in user sent it from. ``warning``: the command was sent, but not completely (a
+        look that could not be stopped, a binding that failed); such a row is never coalesced."""
         source = _Source(actor_type, actor_id, ip, conn, holder, panel)
-        if not isinstance(value, float):
+        if not isinstance(value, float) or warning:
+            detail: dict[str, Any] = {"op": op, "from": previous, "value": value} | source.extra()
+            if warning:
+                detail["warning"] = warning
+                with self._lock:  # an open drag of this control is older: keep the rows in order
+                    drag = self._drags.pop(control_id, None)
+                    if drag is not None:
+                        self._append(drag.to_record())
             self.record(
                 "control_command",
                 actor_type=actor_type,
                 actor_id=actor_id,
                 target=control_id,
-                detail={"op": op, "from": previous, "value": value} | source.extra(),
+                detail=detail,
                 ip=ip,
             )
             return

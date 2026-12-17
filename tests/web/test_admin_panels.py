@@ -388,6 +388,118 @@ def test_layout_errors_are_inline_and_nothing_is_saved(
     assert svc_of(admin).repo.get_panel("main") == before and rec.reloads == 0
 
 
+# --------------------------------------------------------------------------- look filter (issue #13)
+def looks_form(looks: list[str] | None, *, was: str = "room.lights", **extra: str) -> dict[str, Any]:
+    """The demo layout with the main lights row's look boxes: ``looks`` ticked (None = no boxes on the
+    form, as for a row that was not a scene group when it was rendered)."""
+    data: dict[str, Any] = layout_form(
+        main=[{"control": "room.lights"}, {"control": "room.volume", "cap": "0", "mute": "room.mute"}],
+        advanced=[{"control": "room.lights"}],
+        **extra,
+    )
+    data["main-0-was"] = was
+    if looks is not None:
+        data["main-0-opt_set"] = "1"
+        data["main-0-opt"] = looks
+    return data
+
+
+def ticked(html: str, prefix: str) -> list[str]:
+    return re.findall(rf'<input type="checkbox" name="{prefix}-opt" value="([^"]+)"[^>]*checked', html)
+
+
+def test_layout_editor_shows_look_boxes_for_scene_groups_only(admin: TestClient) -> None:
+    page = admin.get("/admin/panels/main").text
+    assert ticked(page, "main-0") == ["full", "half", "presentation", "off"]  # None = every look
+    looks = re.search(r'<fieldset[^>]*id="main-0-opt"[^>]*>', page)
+    assert looks and 'class="field place-looks"' in looks.group(0)
+    assert "<legend" in page and "Looks shown" in page
+    assert re.search(r'<label[^>]*for="main-0-opt-0"', page) and 'id="main-0-opt-0"' in page
+    assert 'name="main-1-opt"' not in page and 'name="main-1-opt_set"' not in page  # a level row
+
+
+def test_layout_round_trip_keeps_the_look_filter(admin: TestClient, rec: Recorder) -> None:
+    svc = svc_of(admin)
+    response = admin.post("/admin/panels/main/layout", data=looks_form(["off", "full"]), headers=HX)
+    assert response.status_code == 200 and "Layout saved" in response.headers["hx-trigger"]
+    panel = svc.repo.get_panel("main")
+    assert panel is not None
+    assert panel.placement("room.lights", Section.MAIN).options == ("full", "off")  # type: ignore[union-attr]
+    assert panel.placement("room.lights", Section.ADVANCED).options is None  # type: ignore[union-attr]
+    assert ticked(response.text, "main-0") == ["full", "off"]
+    page = admin.get("/admin/panels/main").text
+    assert ticked(page, "main-0") == ["full", "off"] and ticked(page, "advanced-0") == [
+        "full",
+        "half",
+        "presentation",
+        "off",
+    ]
+    # an edit operation keeps the ticks; so does a save of the form as rendered
+    moved = admin.post(
+        "/admin/panels/main/layout", data={**looks_form(["full", "off"]), "op": "add:main"}, headers=HX
+    )
+    assert ticked(moved.text, "main-0") == ["full", "off"]
+    admin.post("/admin/panels/main/layout", data=looks_form(["full", "off"]), headers=HX)
+    assert svc.repo.get_panel("main").placement("room.lights", Section.MAIN).options == ("full", "off")  # type: ignore[union-attr]
+    # every look ticked stores None, so looks added later appear on this page too
+    admin.post(
+        "/admin/panels/main/layout", data=looks_form(["full", "half", "presentation", "off"]), headers=HX
+    )
+    assert svc.repo.get_panel("main").placement("room.lights", Section.MAIN).options is None  # type: ignore[union-attr]
+    assert svc.controls.site.panel("main").placement("room.lights", Section.MAIN).options is None  # type: ignore[union-attr]
+
+
+def test_a_look_filter_needs_a_look(admin: TestClient, rec: Recorder) -> None:
+    before = svc_of(admin).repo.get_panel("main")
+    response = admin.post("/admin/panels/main/layout", data=looks_form([]), headers=HX)
+    assert "Tick at least one look" in response.text and "1 row needs attention" in response.text
+    assert 'id="main-0-opt-error"' in response.text
+    looks = re.search(r'<fieldset[^>]*id="main-0-opt"[^>]*>', response.text)
+    assert looks and 'aria-describedby="main-0-opt-hint main-0-opt-error"' in looks.group(0)
+    forged = admin.post("/admin/panels/main/layout", data=looks_form(["full", "disco"]), headers=HX)
+    assert "has no look &#x27;disco&#x27;" in forged.text or "has no look 'disco'" in forged.text
+    assert svc_of(admin).repo.get_panel("main") == before and rec.reloads == 0
+
+
+def test_a_stale_look_filter_ticks_no_box_and_asks_for_a_choice(admin: TestClient, rec: Recorder) -> None:
+    """Fail closed in the editor too: a stored filter none of whose looks exists any more ticks no box
+    (never "every look") and the layout cannot be saved until looks are picked for that row."""
+    svc = svc_of(admin)
+    panel = svc.repo.get_panel("main")
+    assert panel is not None
+    placements = tuple(
+        p.model_copy(update={"options": ("gone",)})
+        if p.control == "room.lights" and p.section is Section.MAIN
+        else p
+        for p in panel.placements
+    )
+    svc.repo.upsert_panel(panel.model_copy(update={"placements": placements}))
+    admin.portal.call(svc.controls.reload)  # type: ignore[union-attr]
+    page = admin.get("/admin/panels/main").text
+    assert ticked(page, "main-0") == [] and ticked(page, "advanced-0") == [
+        "full",
+        "half",
+        "presentation",
+        "off",
+    ]
+    assert "This page shows no look of this control" in page
+    before = svc.repo.get_panel("main")
+    response = admin.post("/admin/panels/main/layout", data=looks_form([]), headers=HX)
+    assert "Tick at least one look" in response.text and svc.repo.get_panel("main") == before
+    saved = admin.post("/admin/panels/main/layout", data=looks_form(["off"]), headers=HX)
+    assert "Layout saved" in saved.headers["hx-trigger"]
+    assert svc.repo.get_panel("main").placement("room.lights", Section.MAIN).options == ("off",)  # type: ignore[union-attr]
+
+
+def test_a_row_whose_control_changes_shows_every_look(admin: TestClient) -> None:
+    refreshed = admin.post(
+        "/admin/panels/main/layout",
+        data={**looks_form(["full"], was="room.volume"), "op": "refresh"},
+        headers=HX,
+    )
+    assert ticked(refreshed.text, "main-0") == ["full", "half", "presentation", "off"]
+
+
 # --------------------------------------------------------------------------- pairing and kiosks
 def test_pair_a_kiosk_issues_a_code(admin: TestClient, rec: Recorder) -> None:
     svc = svc_of(admin)

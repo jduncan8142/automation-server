@@ -1,0 +1,25 @@
+{
+  "_comment": "When a scene group's Re-send button is disabled. One table per surface, checked against the Python rule and its JavaScript mirror (tests/web/test_resend_rules.py, tests/js/resend_rules.test.mjs). The panel rule (controls.resend_disabled / panel.js resendDisabled) also checks the looks its placement shows; the admin rule (live.scene_resend_disabled / admin.js resendDisabled) does not: they differ on purpose.",
+  "panel": [
+    {"name": "an assumed look can be re-sent", "keys": ["full", "off"], "state": {"value": "full", "status": "assumed", "available": true, "other": false}, "broken": false, "reapply": false, "disabled": false},
+    {"name": "a pending look can be re-sent", "keys": ["full", "off"], "state": {"value": "full", "status": "pending", "available": true, "other": false}, "broken": false, "reapply": false, "disabled": false},
+    {"name": "an unconfirmed look can be re-sent", "keys": ["full", "off"], "state": {"value": "full", "status": "error", "available": true, "other": false}, "broken": false, "reapply": false, "disabled": false},
+    {"name": "a confirmed look is never re-pulsed", "keys": ["full", "off"], "state": {"value": "full", "status": "confirmed", "available": true, "other": false}, "broken": false, "reapply": false, "disabled": true},
+    {"name": "a confirmed look that re-applies can be re-sent", "keys": ["full", "off"], "state": {"value": "full", "status": "confirmed", "available": true, "other": false}, "broken": false, "reapply": true, "disabled": false},
+    {"name": "nothing shown: nothing to re-send", "keys": ["full", "off"], "state": {"value": null, "status": "unknown", "available": true, "other": false}, "broken": false, "reapply": false, "disabled": true},
+    {"name": "a hidden live look (the other sentinel)", "keys": ["full", "off"], "state": {"value": null, "status": "assumed", "available": true, "other": true}, "broken": false, "reapply": true, "disabled": true},
+    {"name": "a look that is no tile of this placement", "keys": ["full", "off"], "state": {"value": "half", "status": "assumed", "available": true, "other": false}, "broken": false, "reapply": true, "disabled": true},
+    {"name": "a fail-closed placement shows no look", "keys": [], "state": {"value": "full", "status": "assumed", "available": true, "other": false}, "broken": false, "reapply": true, "disabled": true},
+    {"name": "offline", "keys": ["full", "off"], "state": {"value": "full", "status": "assumed", "available": false, "other": false}, "broken": false, "reapply": false, "disabled": true},
+    {"name": "broken", "keys": ["full", "off"], "state": {"value": "full", "status": "assumed", "available": true, "other": false}, "broken": true, "reapply": false, "disabled": true}
+  ],
+  "admin": [
+    {"name": "an assumed scene can be re-sent", "state": {"value": "full", "status": "assumed"}, "usable": true, "reapply": false, "disabled": false},
+    {"name": "a pending scene can be re-sent", "state": {"value": "full", "status": "pending"}, "usable": true, "reapply": false, "disabled": false},
+    {"name": "an unconfirmed scene can be re-sent", "state": {"value": "full", "status": "error"}, "usable": true, "reapply": false, "disabled": false},
+    {"name": "a confirmed scene is never re-pulsed", "state": {"value": "full", "status": "confirmed"}, "usable": true, "reapply": false, "disabled": true},
+    {"name": "a confirmed scene that re-applies can be re-sent", "state": {"value": "full", "status": "confirmed"}, "usable": true, "reapply": true, "disabled": false},
+    {"name": "nothing to re-send yet", "state": {"value": null, "status": "unknown"}, "usable": true, "reapply": true, "disabled": true},
+    {"name": "not usable (offline, broken or no permission)", "state": {"value": "full", "status": "assumed"}, "usable": false, "reapply": true, "disabled": true}
+  ]
+}

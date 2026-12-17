@@ -209,6 +209,7 @@ def _main_body(
     broken: Mapping[str, str],
 ) -> Any:
     site = svc.controls.site
+    reapply = svc.controls.reapply_controls()
     scenes = []
     levels = []
     for item in items:
@@ -222,6 +223,7 @@ def _main_body(
                     label=item.label,
                     broken=control.id in broken,
                     unavailable_text=offline_label(site, control),
+                    reapply=control.id in reapply,
                 )
             )
         elif control.kind is ControlKind.LEVEL:
@@ -294,6 +296,7 @@ def panel_page(req: Request, slug: str) -> Any:
         skip_pin=skip_url is not None,
         modules=kiosk_assets(),
         sprite=static_url(SPRITE_URL),
+        reapply=svc.controls.reapply_controls(),
     )
     page = kiosk_page(
         panel.name,

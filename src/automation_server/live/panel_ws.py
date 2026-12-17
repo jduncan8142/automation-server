@@ -22,7 +22,10 @@
   ``ack {ok: false, code: "rate"}`` and never executed; other excess frames are dropped. The receive
   loop yields after every frame, so the hub's writer drains acks during a burst.
 - ``hello`` → ``snapshot`` (``section`` only selects which placements it describes and is never a
-  grant; it carries ``elevation {active, expires_in}``). ``ping`` → ``pong``. ``activity`` (advanced
+  grant; it carries ``elevation {active, expires_in}``). Scene groups are sent as the socket's own
+  placement shows them (``ControlService.panel_state``): a look it hides is neither named nor keyed, in
+  snapshots, ``state`` pushes (the hub) and ``ack`` warnings (worded by ``ControlService.command`` for
+  the actor) alike. ``ping`` → ``pong``. ``activity`` (advanced
   page) touches the elevation and answers with its new ``expires_in``. Both are answered at once.
 - ``cmd`` runs in a per-socket worker task, in order, so pings are answered while a slow device holds
   a command: a ``set`` of a level superseded by a newer one for the same control is skipped
@@ -294,14 +297,20 @@ class _PanelSocket:
         controls = self.svc.controls
         pin = self.pin_elevated(touch=False)
         elevated = pin or self.user_advanced()
-        ids = controls.visible_controls(self.slug, elevated=elevated and self.on_advanced)
+        advanced = elevated and self.on_advanced
+        ids = controls.visible_controls(self.slug, elevated=advanced)
         devices = self._panel_device_ids()
         health = {d: h for d, h in controls.health().items() if d in devices}
         expires = self.svc.auth.elevations.expires_in(self.elev_cookie) if pin else None
+        # each scene group as this socket's placement shows it (a hidden look is neither named nor keyed)
+        viewed = {
+            cid: controls.panel_state(self.slug, cid, state, advanced=advanced)
+            for cid, state in controls.snapshot(ids).items()
+        }
         return snapshot_message(
             build=self.svc.build,
             now_ms=int(self.svc.clock.time() * 1000),
-            states=public_states(controls.snapshot(ids), controls.broken()),
+            states=public_states(viewed, controls.broken()),
             health=health,
             elevation_active=elevated,
             elevation_expires_in=expires,

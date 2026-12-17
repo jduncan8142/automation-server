@@ -24,9 +24,10 @@
 - Groups: ``panel:<slug>`` sockets receive state only for controls placed on that panel
   (:meth:`set_panel_controls`), and an advanced-only control only on an advanced-page socket whose
   ``advanced_ok`` predicate says it is elevated right now; health only for that panel's devices and
-  without ``detail``; a broken control's error as ``Needs setup``. Pushes follow the same rules as the
-  panel snapshot (``panel_ws``). ``admin`` sockets receive everything plus presence (sent on every
-  register/unregister) and the audit tail.
+  without ``detail``; a broken control's error as ``Needs setup``; a scene group as the socket's own
+  placement shows it (a hidden look as the "another look" sentinel, look notes naming only shown looks;
+  ``core.looks``). Pushes follow the same rules as the panel snapshot (``panel_ws``). ``admin``
+  sockets receive everything plus presence (sent on every register/unregister) and the audit tail.
 - At most 8 sockets per client IP (:class:`TooManyConnections`).
 - Terminal closes (:meth:`close_token`, :meth:`close_session`, :meth:`close_user`) stop the writer, send
   an ``error`` frame and close with 4401; :meth:`close_all` closes every socket with 1012 on shutdown,
@@ -77,6 +78,7 @@ from automation_server.live.protocol import (
 )
 
 if TYPE_CHECKING:
+    from automation_server.core.controls import PanelView
     from automation_server.db.repo import AuditRecord
 
 __all__ = ["Connection", "ConnectionKind", "Hub", "SnapshotFactory", "TooManyConnections"]
@@ -425,6 +427,11 @@ class Hub:
             return False
         if control_id not in self._advanced_only.get(slug, ()):
             return True
+        return self._advanced_now(conn)
+
+    @staticmethod
+    def _advanced_now(conn: Connection) -> bool:
+        """An advanced-page panel socket that is elevated right now (never cached)."""
         if conn.section is not Section.ADVANCED or conn.advanced_ok is None:
             return False
         try:
@@ -433,20 +440,41 @@ class Hub:
             log.exception("connection %s: the elevation check failed", conn.id)
             return False
 
-    def publish_state(self, control_id: str, state: ControlState, *, broken: bool = False) -> None:
+    def publish_state(
+        self,
+        control_id: str,
+        state: ControlState,
+        *,
+        broken: bool = False,
+        view: PanelView | None = None,
+    ) -> None:
         """Fan a state change out to admin sockets and to the panel sockets that may see the control
-        (see the module docstring); panels get a broken control's error as ``Needs setup``."""
+        (see the module docstring); panels get a broken control's error as ``Needs setup``.
+
+        ``view(slug, advanced)`` (scene groups) is the state as one panel viewer may see it: a look its
+        placement hides is neither named nor keyed (``core.looks.panel_view``). Each panel socket gets
+        the view of its own placement — the advanced one only while it is an advanced-page socket that
+        is elevated now (``advanced_ok``, checked live) — built once per (panel, section) per push."""
         message = state_message(control_id, state)
-        public = (
-            state_message(control_id, replace(state, error=NEEDS_SETUP))
-            if broken and state.error
-            else message
-        )
+        built: dict[tuple[str, bool], StateMsg] = {}
+
+        def public(conn: Connection) -> StateMsg:
+            slug = conn.panel_slug or ""
+            advanced = view is not None and conn.section is Section.ADVANCED and self._advanced_now(conn)
+            key = (slug, advanced)
+            found = built.get(key)
+            if found is None:
+                shown = view(slug, advanced) if view is not None else state
+                if broken and shown.error:
+                    shown = replace(shown, error=NEEDS_SETUP)
+                found = built[key] = message if shown is state else state_message(control_id, shown)
+            return found
+
         for conn in list(self._connections.values()):
             if conn.kind == "admin":
                 self.send(conn, message)
             elif self._panel_gets(conn, control_id):
-                self.send(conn, public)
+                self.send(conn, public(conn))
 
     def publish_health(self, device_id: str, health: DeviceHealth) -> None:
         """Fan a device health change out to admin sockets (with ``detail``) and to the panel sockets

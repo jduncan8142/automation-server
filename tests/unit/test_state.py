@@ -93,6 +93,7 @@ def test_to_dict() -> None:
         "available": True,
         "origin": "device",
         "error": None,
+        "other": False,
         "ts": 0.0,
         "seq": 7,
-    }
+    }  # never the structured look note (``error`` carries its text)

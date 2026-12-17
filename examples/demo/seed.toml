@@ -19,6 +19,7 @@ latency_ms = 20
 id = "room.lights"
 kind = "scene_group"
 label = "Lights"
+# settle_s = 3                  # about the longest fade-out between looks (s): a crossfade, not an error
 
 [[controls.options]]
 key = "full"
@@ -110,7 +111,7 @@ slug = "main"
 name = "Main Room"
 theme = "dark"
 main = [
-  { control = "room.lights" },
+  { control = "room.lights" },               # add options = ["key", ...] to show only some looks here
   { control = "room.volume", mute = "room.mute", max_level = 0.75 },
 ]
 advanced = [

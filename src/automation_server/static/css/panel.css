@@ -78,6 +78,16 @@
 
 /* ---------------------------------------------------------------- scene tiles */
 .scenes { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; }
+/* the active look is one this placement does not show (tiles.js toggles [hidden]); never colour alone */
+.tiles-note {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; margin-right: auto; padding: 4px 12px;
+  border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface-2);
+  font-size: var(--fs-sub); font-weight: 600; color: var(--text-2);
+}
+.tiles-note .icon { width: 18px; height: 18px; flex: none; color: var(--text-muted); }
+/* the state's message (another look still running, a look that could not be stopped): words + icon */
+.tiles-note.is-warn { color: var(--warn); border-color: var(--warn-line); }
+.tiles-note.is-warn .icon { color: var(--warn); }
 .tiles {
   --cols: 4;
   display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(96px, 1fr);
@@ -162,6 +172,9 @@
 .tile.is-error { box-shadow: inset 0 1px 0 var(--sheen), 0 0 0 2px var(--warn-line), var(--shadow-2); }
 .tile.is-error .tile-state { color: var(--warn); font-weight: 600; }
 .tile.is-error .tile-state::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: currentColor; rotate: 45deg; }
+/* mixed: its look runs, next to another one (active fill, a warning ring and state line) */
+.tile.is-mixed { box-shadow: inset 0 1px 0 rgb(255 255 255 / .28), 0 0 0 2px var(--warn-line), 0 20px 46px -16px var(--accent-glow); }
+.tile.is-mixed .tile-state::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--warn); rotate: 45deg; }
 .tile.is-unavailable { opacity: .48; cursor: not-allowed; box-shadow: inset 0 1px 0 var(--sheen); }
 .tile.is-unavailable .tile-state { color: var(--text-muted); font-weight: 600; }
 .tile.nudge { animation: tile-nudge .32s var(--ease); }

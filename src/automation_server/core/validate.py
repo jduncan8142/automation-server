@@ -14,7 +14,8 @@ binding devices and placement controls exist, ``max_level`` is in 0..1):
 
 - :meth:`SiteConfig.shape_issues`: scene_group options, a command binding per option (or per
   level/mute control), mute pairings that point at a mute control, ``max_level`` only on levels,
-  ``reassert_on`` devices that do not exist;
+  ``reassert_on`` devices that do not exist, and a placement's look filter (``options``) that is set on
+  a non-scene_group or lists unknown keys (warning ``placement_options``);
 - per device: its driver kind is registered (``unknown_driver``), its config validates against the
   driver's ``config_model`` (``bad_config``) and its secret resolves (``secret_missing`` — a *warning*,
   because secrets are provisioned per box, often after the seed is imported; at runtime the device then
@@ -31,7 +32,16 @@ binding devices and placement controls exist, ``max_level`` is in 0..1):
   ``driver.check_address(address, kind)`` passes (``bad_address``);
 - ``reassert_on`` devices are enabled (warning ``reassert_disabled`` otherwise), and ``reassert_on`` on a
   scene_group is ignored with a warning (``reassert_scene_group``): re-sending a recall would toggle an
-  active QLC+ look off after every reconnect.
+  active QLC+ look off after every reconnect;
+- clean look changes (warnings; a look still *works*, but choosing another one may leave it running):
+  the same device address is a look of two scene groups (``shared_look_address``: exclusivity is per
+  control, so choosing a look in one group never stops it in the other); a scene group's looks are
+  sent to several devices and not every look is on each (``looks_span_devices``: a recall only stops
+  the looks on its own device); and once per scene group whose command driver ignores the look group,
+  the driver's ``recall_group_note`` (``look_group_ignored``; ``qlcplus.osc``: every look, hidden ones
+  included, must be a Toggle button in one QLC+ Solo Frame). Whether one look is *part of* another (a
+  scene inside a Collection or Chaser look, which a stop would cut out of the new look) is not known
+  from the configuration and is not checked.
 
 Driver-level checks need a driver instance. ``built`` supplies the running ones; otherwise drivers are
 built from ``registry`` exactly like ``DeviceManager.build`` (driver ``__init__`` never touches the
@@ -134,6 +144,7 @@ def validate_site(
     _check_health_from(site, devices, report)
     _check_bindings(site, devices, drivers, report)
     _check_reassert(site, devices, report)
+    _check_look_groups(site, devices, drivers, report)
     return report
 
 
@@ -337,3 +348,68 @@ def _check_reassert(site: SiteConfig, devices: Mapping[str, Device], report: Val
                         device_id=device_id,
                     )
                 )
+
+
+# --------------------------------------------------------------------------- clean look changes
+def _check_look_groups(
+    site: SiteConfig, devices: Mapping[str, Device], drivers: Mapping[str, Driver], report: ValidationReport
+) -> None:
+    """Warnings for scene-group setups where choosing a look may leave another one running."""
+    groups = [c for c in site.controls if c.kind is ControlKind.SCENE_GROUP]
+    owners: dict[tuple[str, str], list[str]] = {}
+    for control in groups:
+        for option_key, binding in control.iter_bindings():
+            if option_key is not None and binding.sends:
+                ids = owners.setdefault((binding.device, binding.address), [])
+                if control.id not in ids:
+                    ids.append(control.id)
+    for (device_id, address), ids in owners.items():
+        if len(ids) < 2:
+            continue
+        report.add(
+            Issue(
+                Severity.WARNING,
+                "shared_look_address",
+                f"{device_id} {address} is a look of {len(ids)} scene groups ({', '.join(ids)}): choosing a "
+                "look in one never stops it in the other; use one scene group with a look filter instead",
+                control_id=ids[0],
+                device_id=device_id,
+                address=address,
+            )
+        )
+    for control in groups:
+        per_option = [
+            {
+                b.device
+                for b in option.bindings
+                if b.sends and (d := devices.get(b.device)) is not None and d.enabled
+            }
+            for option in control.options
+        ]
+        per_option = [found for found in per_option if found]
+        spread = set().union(*per_option) if per_option else set()
+        if len(spread) > 1 and any(found != spread for found in per_option):
+            report.add(
+                Issue(
+                    Severity.WARNING,
+                    "looks_span_devices",
+                    f"{control.id}: its looks are sent to several devices ({', '.join(sorted(spread))}) "
+                    "and not every look is on each: a recall only stops the looks on its own device",
+                    control_id=control.id,
+                )
+            )
+        if len(control.options) < 2:
+            continue
+        notes = sorted(
+            {
+                note
+                for _, binding in control.iter_bindings()
+                if binding.sends
+                and (driver := drivers.get(binding.device)) is not None
+                and isinstance(note := getattr(driver, "recall_group_note", ""), str)
+                and note
+            }
+        )
+        if notes:
+            report.add(Issue(Severity.WARNING, "look_group_ignored", f"{control.id}: {' / '.join(notes)}",
+                             control_id=control.id))  # fmt: skip

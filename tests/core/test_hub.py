@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
 from automation_server.clock import FakeClock
-from automation_server.core.model import ActorType, Theme
+from automation_server.core.model import ActorType, Section, Theme
 from automation_server.core.state import ControlState, Status
 from automation_server.db.repo import AuditRecord
 from automation_server.drivers.base import DeviceHealth, Health
@@ -87,10 +88,42 @@ async def test_state_goes_to_admins_and_panels_that_place_the_control(hub: Hub) 
     await flush()
     assert main.of("state") == [
         {"type": "state", "control": "vol", "value": 0.4, "status": "confirmed", "available": True,
-         "origin": None, "seq": 7, "error": None}
+         "origin": None, "seq": 7, "error": None, "other": False, "mixed": False}
     ]  # fmt: skip
     assert [m["control"] for m in lobby.of("state")] == ["stage"]
     assert [m["control"] for m in admin.of("state")] == ["vol", "stage"]
+
+
+async def test_scene_state_goes_to_each_panel_socket_as_its_placement_shows_it(hub: Hub) -> None:
+    """``view(slug, advanced)`` words a scene group per viewer: admins get the real state, a panel
+    socket its own view — the advanced one only while it is an elevated advanced-page socket."""
+    hub.set_panel_controls({"main": frozenset({"looks"}), "lobby": frozenset({"looks"})})
+    elevated = {"ok": True}
+    _, main = await connect(hub, panel_slug="main")
+    adv_conn, adv = await connect(hub, panel_slug="main", advanced_ok=lambda: elevated["ok"])
+    adv_conn.section = Section.ADVANCED
+    _, lobby = await connect(hub, panel_slug="lobby")
+    _, admin = await connect(hub, "admin")
+    calls: list[tuple[str, bool]] = []
+
+    def view(slug: str, advanced: bool) -> ControlState:
+        calls.append((slug, advanced))
+        if advanced:
+            return state("hidden")
+        return replace(state("hidden"), value=None, other=True, error="Another look is still running")
+
+    hub.publish_state(
+        "looks", replace(state("hidden"), error="Several looks running: Hidden, Full"), view=view
+    )
+    elevated["ok"] = False
+    hub.publish_state("looks", state("hidden", seq=2), view=view)
+    await flush()
+    assert admin.of("state")[0]["value"] == "hidden" and "Hidden" in admin.of("state")[0]["error"]
+    for socket in (main, lobby):
+        first = socket.of("state")[0]
+        assert first["value"] is None and first["other"] is True and "Hidden" not in str(first)
+    assert [m["value"] for m in adv.of("state")] == ["hidden", None]  # elevation checked on every push
+    assert sorted(set(calls)) == [("lobby", False), ("main", False), ("main", True)]
 
 
 async def test_health_detail_only_reaches_admins(hub: Hub) -> None:

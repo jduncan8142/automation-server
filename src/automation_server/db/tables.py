@@ -1,4 +1,4 @@
-"""SQLModel tables for schema v1 (architecture §8.4).
+"""SQLModel tables for the current schema (architecture §8.4; v2 added ``panel_controls.options``).
 
 Conventions:
 
@@ -195,6 +195,9 @@ class PanelControlRow(SQLModel, table=True):
         sa_column=Column(Text, ForeignKey("controls.id", ondelete="SET NULL"), nullable=True),
     )
     label_override: str | None = Field(default=None, sa_column=_text())
+    options: str | None = Field(default=None, sa_column=_text())
+    """Schema v2: JSON list of option keys the placement shows (a scene group's look filter); NULL =
+    every option. Keys, not ``control_options.id``: option rows are re-inserted on every control save."""
 
 
 class PanelTokenRow(SQLModel, table=True):

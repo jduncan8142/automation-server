@@ -9,11 +9,15 @@ from pydantic import ValidationError
 
 from automation_server.core.issues import Severity
 from automation_server.core.model import (
+    EVERY_LOOK,
+    NO_LOOK,
     Binding,
     BindingRole,
     Control,
     ControlKind,
+    ControlParams,
     Device,
+    LookFilter,
     Panel,
     Placement,
     Section,
@@ -186,6 +190,62 @@ def test_binding_roles() -> None:
 def test_placement_defaults() -> None:
     p = Placement(control="gym.volume")
     assert p.section is Section.MAIN and p.position == 0 and p.max_level is None
+
+
+def test_placement_look_filter() -> None:
+    """``options`` limits a scene group placement's looks; duplicates are dropped, unknown keys ignored,
+    and a filter with nothing left (or an empty one) fails closed: no look shown or granted."""
+    site = SiteConfig.model_validate(site_data())
+    lights = site.control("gym.lights")
+    assert lights is not None
+    assert Placement(control="gym.lights", options=("off", "full", "off")).options == ("off", "full")
+    assert Placement(control="gym.lights").option_filter(lights) == EVERY_LOOK
+    only_off = Placement(control="gym.lights", options=("off", "ghost"))
+    assert [o.key for o in only_off.shown_options(lights)] == ["off"]
+    assert only_off.option_filter(lights) == LookFilter.only({"off"})
+    both = Placement(control="gym.lights", options=("off", "full"))
+    assert [o.key for o in both.shown_options(lights)] == ["full", "off"]  # the control's order
+    assert both.option_filter(lights).shows_all  # every look shown = no restriction
+    stale = Placement(control="gym.lights", options=("ghost",))
+    assert stale.shown_options(lights) == () and stale.option_filter(lights) == NO_LOOK
+    assert stale.needs_looks(lights)
+    empty = Placement(control="gym.lights", options=())
+    assert empty.shown_options(lights) == () and empty.option_filter(lights).fails_closed
+    assert not only_off.needs_looks(lights) and not Placement(control="gym.lights").needs_looks(lights)
+
+
+def test_scene_key_is_a_scene_groups_string_value() -> None:
+    site = SiteConfig.model_validate(site_data())
+    lights, volume = site.control("gym.lights"), site.control("gym.volume")
+    assert lights is not None and volume is not None
+    assert lights.scene_key("full") == "full" and lights.scene_key("not-an-option") == "not-an-option"
+    assert lights.scene_key(None) is None and lights.scene_key(0.5) is None
+    assert volume.scene_key("full") is None  # not a scene group
+
+
+def test_placement_look_filter_issues_are_warnings_for_the_panel() -> None:
+    data = site_data()
+    placements = data["panels"][0]["placements"]
+    placements[0]["options"] = ["off", "ghost"]  # an unknown key
+    placements[1]["options"] = ["full"]  # a look filter on a level
+    placements.append({"control": "gym.lights", "section": "advanced", "options": ["gone"]})
+    site = SiteConfig.model_validate(data)
+    issues = [i for i in site.shape_issues() if i.code == "placement_options"]
+    assert issues and all(i.severity is Severity.WARNING for i in issues)
+    assert all(i.panel_slug == "gym" and i.control_id is None for i in issues)
+    messages = " | ".join(i.message for i in issues)
+    assert "unknown options 'ghost'" in messages
+    assert "only a scene_group has options" in messages
+    assert "shows no existing option, so it shows none (Needs setup)" in messages
+    assert not [i for i in site.shape_issues() if i.severity is Severity.ERROR]
+
+
+def test_scene_group_settle_window_is_bounded() -> None:
+    assert ControlParams().settle_s == 3.0  # about the longest fade-out between looks
+    assert ControlParams(settle_s=0).settle_s == 0.0  # report a mix at once
+    for bad in (-0.5, 61.0, float("nan")):
+        with pytest.raises(ValidationError):
+            ControlParams(settle_s=bad)
 
 
 def test_slug_helper() -> None:

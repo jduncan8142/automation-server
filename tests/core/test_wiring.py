@@ -45,8 +45,10 @@ def test_demo_instance_runs_commands_end_to_end(client: TestClient) -> None:
     lights = portal.call(controls.command, panel, "room.lights", CommandOp.SELECT, "full")
     assert lights.ok and lights.state is not None and lights.state.status is Status.PENDING
     assert eventually(lambda: controls.snapshot()["room.lights"].status is Status.CONFIRMED)
+    # the demo's looks are sim devices, which re-apply harmlessly: a repeat select is sent again
     again = portal.call(controls.command, panel, "room.lights", CommandOp.SELECT, "full")
-    assert again.ok and again.noop
+    assert again.ok and not again.noop and "room.lights" in controls.reapply_controls()
+    assert eventually(lambda: controls.snapshot()["room.lights"].status is Status.CONFIRMED)
 
     assert controls.visible_controls("main", elevated=False) == {"room.lights", "room.volume", "room.mute"}
     assert {p.section for p in controls.site.panel("main").placements} == set(Section)  # type: ignore[union-attr]

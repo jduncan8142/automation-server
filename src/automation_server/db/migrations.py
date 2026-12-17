@@ -30,12 +30,18 @@ __all__ = ["MIGRATIONS", "SCHEMA_VERSION", "MigrationResult", "SchemaTooNew", "m
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 Migration = Callable[[Connection], None]
 
-MIGRATIONS: list[tuple[int, Migration]] = []
-"""Upgrade steps for versions above 1, in ascending order. Empty while the schema is at v1."""
+
+def _v2_placement_options(conn: Connection) -> None:
+    """v2: a placement's look filter (``panel_controls.options``, JSON option keys; NULL = all)."""
+    conn.exec_driver_sql("ALTER TABLE panel_controls ADD COLUMN options TEXT")
+
+
+MIGRATIONS: list[tuple[int, Migration]] = [(2, _v2_placement_options)]
+"""Upgrade steps for versions above 1, in ascending order."""
 
 
 class SchemaTooNew(RuntimeError):

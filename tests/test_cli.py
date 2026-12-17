@@ -278,8 +278,11 @@ def test_a_database_newer_than_the_code_is_a_one_line_error(
     for, and never touches the file."""
     import hashlib
 
+    from automation_server.db.migrations import SCHEMA_VERSION
+
+    newer = SCHEMA_VERSION + 1
     with closing(sqlite3.connect(instance / "app.db")) as conn:
-        conn.execute("PRAGMA user_version = 2")
+        conn.execute(f"PRAGMA user_version = {newer}")
     digest = hashlib.sha256((instance / "app.db").read_bytes()).hexdigest()
 
     def no_uvicorn(*_args: object, **_kwargs: object) -> None:
@@ -289,7 +292,8 @@ def test_a_database_newer_than_the_code_is_a_one_line_error(
     for command in (["user", "list"], ["init"], ["seed", "export"], ["check"], ["serve"]):
         code, _, err = run(capsys, "--data-dir", str(instance), *command)
         assert code == 1, (command, err)
-        assert err.startswith("error: database schema is v2, this server expects v1"), (command, err)
+        expected = f"error: database schema is v{newer}, this server expects v{SCHEMA_VERSION}"
+        assert err.startswith(expected), (command, err)
         assert len(err.strip().splitlines()) == 1, (command, err)
     assert hashlib.sha256((instance / "app.db").read_bytes()).hexdigest() == digest
 

@@ -336,6 +336,7 @@ DriverEvent = PointEvent | HealthEvent
 Sink = Callable[[DriverEvent], None]   # MUST be O(1) and non-blocking (queue.put_nowait) [QLC §5.2]
 
 class DeviceUnavailable(Exception): ...   # the driver knows the command would be lost (e.g. WS down)
+class RecallIncomplete(Exception): ...    # .started, .unstopped: the look started, some group members may still run
 class InvalidAddress(ValueError): ...
 class NotSupported(Exception): ...
 
@@ -359,6 +360,17 @@ class Driver(Protocol):
 ```
 
 `BaseDriver` supplies the defaults: unsupported operations raise `NotSupported`, plus `_emit()`, `_set_health()` (which emits a `HealthEvent` only on change) and task bookkeeping. A spike version of the protocol passes a `runtime_checkable` `isinstance` check `[SPIKE]`.
+
+**Optional scene-group hints** (read with `getattr`, so a plug-in driver without them gets the safe default):
+
+| Hint | Default | Meaning | Set by |
+|---|---|---|---|
+| `can_confirm(address)` | `True` | Whether a command to `address` is ever confirmed (§7.3 step 5) | `qlcplus.ws` (`gm` is write-only), `qlcplus.osc` (only with a feedback listener) |
+| `idempotent_recall` | `False` | Recalling the look that is already active is harmless and stops the group's other members again, so the main screen may **re-apply** it (§7.3) | `qlcplus.ws` (starting a running function is a no-op `[QLC §2.8]`), `sim` (configurable: `idempotent_recall = false` models a toggle path). Not `qlcplus.osc` (a second Toggle pulse turns the look off) and not `x32.osc` (a scene load resets the console) |
+| `command_points(points)` | stores them | After every `watch()`, the service passes every address the driver is sent commands at (`{address: kind}`, broken controls included), so a driver can check them before a show | `qlcplus.ws` (resolves command-only looks at connect; drops owed stops for unbound addresses) |
+| `recall_group_note` | `""` | The driver ignores `group`; the text says how exclusivity must be set up on the device. The validator shows it once per scene group (§6.4) | `qlcplus.osc` (every look, hidden ones included, a Toggle button in one Solo Frame) |
+
+**Incomplete recalls.** `DeviceUnavailable` means *nothing was sent*. A recall that started the target but may have left other group members running raises `RecallIncomplete(started=True, unstopped=[addresses])` after sending everything it could. The service treats it as "sent but incomplete" (§7.3).
 
 **Contract every driver honours**
 
@@ -420,7 +432,7 @@ Productionize `docs/research/qlcplus-proto/qlcplus_client.py`, which passes 7 te
 | Heartbeat | `getFunctionsNumber` every 5 s. A count change, or every 12th beat, refreshes the catalog `[QLC §5.2]`. |
 | Resync | Function and widget lists → re-resolve names → `getFunctionStatus` for each watched function → re-assert the GM `[QLC §5.2]` |
 | Addresses | `function:<name>` or `function#<id>` (RECALL, READ); `stop-group` (RECALL: stop every running function in the group, for an "Off" with no blackout scene); `gm` (LEVEL, 0..1 → `round(v·255)` clamped `[QLC §5.1]`); `widget:<caption>` (LEVEL on a VC slider, polled at 1 Hz `[QLC §2.7]`) |
-| Recall semantics | Start the target, then stop the group's other running members. Starting first lets fades cross `[QLC §5.1]`. |
+| Recall semantics | Start the target, then stop the group's other running members. Starting first lets fades cross `[QLC §5.1]`. A member that cannot be resolved (bad address, missing, renamed or duplicate name, unreadable list) is never skipped quietly: the target and every other stop still go out, the member becomes a binding error (also when only a command binding uses it; cleared when a catalog refresh resolves it) and the recall raises `RecallIncomplete`. If the socket drops after the start but before every stop, the recall raises `RecallIncomplete` too, and the stops still owed are remembered with their target and the function list of that time. After the next connect's function list (before its status reads) the target's status is read first: the owed stops go out only if the target still runs; otherwise someone moved on and they are dropped (logged). They are also dropped after a project reload (another function list), for addresses no longer bound (the service's `command_points` after a reload), and one by one when a newer recall's target or group covers the address. Command-only look addresses (from `command_points`, not only watched ones) are resolved at every function-list load, so a look whose function is missing, renamed or duplicated is a binding error ("Needs setup") before the show rather than mid-recall. Starting a running function is a no-op, so the driver sets `idempotent_recall`. |
 | Feedback | `FUNCTION\|id\|Running/Stopped` pushes always arrive, from any source `[QLC §2.7]`. Only watched functions are mapped; chaser children are ignored `[QLC §2.10]`. Never fetch `GET /`: polling avoids duplicate-push wiring `[QLC §2.7]`. The GM is write-only on 4.x, so it is server-owned and assumed. |
 | Name problems | Duplicate names, missing names and `\|` in names become binding errors shown in admin. The driver never guesses `[QLC §2.10]`. |
 | Capabilities | RECALL, LEVEL, READ, SUBSCRIBE, HEALTH, DISCOVER |
@@ -457,7 +469,7 @@ Maillot's GPL emulator is only for manual testing in a separate process. Do not 
 | **Option** | `key`, `label`, `icon`, `confirm` (`none` / `hold`) | One choice in a `scene_group` |
 | **Binding** | `device`, `address`, `role`, `min`, `max`, `params` | Belongs to a control (level/mute) or an option (scene_group). Several bindings fan out. |
 | **Panel** | `slug` (URL `/panel/<slug>`), `name`, `theme` (dark by default), `auth_mode`, optional PIN override, `settings` | One per wall location. Several kiosks may share a slug; each has its own credential and its own elevation (§9.5). |
-| **Placement** | `panel`, `control`, `section` (`main` / `advanced`), `position`, `max_level`, `mute` (paired mute control), `label_override` | The advanced page = the same panel's `advanced` section behind the PIN |
+| **Placement** | `panel`, `control`, `section` (`main` / `advanced`), `position`, `max_level`, `mute` (paired mute control), `label_override`, `options` (scene groups: the option keys shown; `null` = all) | The advanced page = the same panel's `advanced` section behind the PIN. `options` is the **look filter**: e.g. 4 everyday looks on `main`, all 12 on `advanced` (the control placed in both sections, the advanced placement without a filter) |
 
 ### 6.2 Control kinds and values
 
@@ -474,6 +486,7 @@ Control `params`:
 - `display`: `percent` or `x32_db`. The client renders readouts with the same law the server uses: four linear pieces, 0.75 ≈ 0 dB `[X32 §6.3]`.
 - `step`: keyboard and nudge step.
 - `hard_max`: an absolute cap for everyone, admin included. Default 1.0.
+- `settle_s` (scene groups; default 3.0 s, 0–60): about the longest fade-out between looks. Looks that still report running side by side within it after a look change are treated as a crossfade, not an error (§7.2, §7.3); 0 reports a mix at once. Set in the control editor ("Settle time") or as `settle_s = 6` on the control in the seed.
 - `reassert_on`: a list of device ids. When one of them comes back ONLINE, re-send the last commanded value through the command bindings. The seed uses it for the QLC+ Grand Master, which resets to 255 on project load `[QLC §2.8]`. The last commanded value of a `reassert_on` control is **persisted** in `control_memory` (§8.4), written at most every 2 s, so it survives a server restart: the first ONLINE after startup re-sends it. Without this, a server restart followed by a QLC+ restart would leave the GM at 255 with nothing to re-assert. If `qlc_ws` is disabled (open decision 1, option a), nothing triggers the re-assert; the admin "Re-send" covers that case.
 
 ### 6.3 Bindings: roles and value mapping
@@ -487,7 +500,9 @@ Control `params`:
 ### 6.4 Validation (startup, `check`, admin save)
 
 - **Data integrity.** Every binding's device exists and is enabled. The driver's capabilities include what the kind needs. `check_address(address, kind)` passes. Each scene_group option has at least one command binding. Each placement refers to an existing control. A `mute` pairing points to a `mute` control. `max_level` is in 0..1.
-- **Runtime binding errors.** Unresolvable QLC+ function names surface from the driver after it connects.
+- **Look filters** (a placement's `options`) are checked as *warnings* for that panel (`placement_options`, carrying only the panel slug), never as errors: a filter on a control that is not a scene group is ignored and unknown option keys are ignored (a filter where some keys are stale keeps working with the rest). A filter left with **no** existing key **fails closed**: that placement shows no look and grants none — its section shows "Needs setup" for that control (only there; the control is not broken), and `select`/`force_select`/Re-send through it are refused — because a stale or broken filter must never reveal looks it was meant to hide. A stale filter must not mark the control broken on every panel or block a seed import either. Duplicate keys are dropped when the placement is read. The layout editor refuses an empty choice (tick every look for "all"), ticks no box for a fail-closed row and asks for a choice before the layout can be saved. The seed parser accepts `options = []` as an explicit fail-closed filter (the same `placement_options` warning, no look, "Needs setup"): that is how `seed export` writes a filter stored broken, so a backup always restores; omit the key for "all".
+- **Runtime binding errors.** Unresolvable QLC+ function names surface from the driver after it connects, and from a recall for a command-only group member it could not resolve (§5.4).
+- **Clean look changes** (warnings; the look works, but choosing another one may leave it running): `shared_look_address` — one device address is a look of two scene groups (exclusivity is per control); `looks_span_devices` — a scene group's looks go to several devices and not every look is on each (a recall stops only the looks on its own device); `look_group_ignored` — once per scene group whose command driver ignores the look group, the driver's `recall_group_note` (QLC+ OSC: every look, hidden ones included, must be a Toggle button in one Solo Frame). **Limits of these checks** (both are left to the hardware acceptance runbook on site): `shared_look_address` compares the raw address strings, so the same QLC+ function written two ways (`function:Name` in one group, `function#<id>` in the other) is not detected; and whether one look is *part of* another (a scene inside a Collection or Chaser look, which the stop would cut out of the new look) cannot be known from the configuration at all, so it is not checked.
 - **Failure behaviour.** A failing control is marked `broken` with a reason, rendered disabled ("Needs setup"), and listed on the admin dashboard. Nothing crashes.
 
 ### 6.5 Authorization and caps for commands
@@ -501,6 +516,8 @@ Control `params`:
 | User with `controls.operate` (admin dashboard, API) | Any control | `hard_max` |
 
 Over-cap values are **clamped server-side**, not rejected. The ack carries the applied value, so the fader snaps to the cap `[SEC §3.8]`.
+
+**Look filter.** For a scene group, the placement the actor operates (the same one the cap comes from: advanced when elevated, else main) also limits the looks: a panel actor's `select` or `force_select` of a key outside that placement's `options` is refused (`forbidden`, "Not available here"), and so is a Re-send while the shown look is outside it. The check runs again under the control's lock, like every other grant. Users and API callers with `controls.operate` and the system reach every look. Hidden looks never reach that page — neither label nor key, in the HTML, the panel-model JSON, socket snapshots and `state` pushes, acks or toasts: tiles and the panel model list only the shown options, and every state a panel viewer gets is its placement's **view** (`core.looks.panel_view`): a live look the placement hides is sent as `value: null, other: true` (the "another look" sentinel, §7.6), and a mixed-look message names only shown looks, with a generic word for the rest ("Previous look still running", "Several looks running: Full, another look", "Look applied, but another look could not be stopped"). The service keeps those messages structured (a `LookNote`: the issue plus option keys, next to the full text in `error`); admin surfaces, the API and the audit row keep the full text, and ack warnings are worded for the actor's placement. Server logic (no-op, re-apply, cap) always uses the real stored value. When the active look is hidden, the tiles show "Another look is active" and none is lit, and tapping any shown look replaces it. The control's own options are **never** filtered: the exclusivity group sent with a recall (§7.3) is built from every option, so a look chosen on the main page also stops one only the advanced page shows. **Do not split one set of looks across two scene groups** (a small control on `main`, a big one on `advanced`, sharing functions): exclusivity, the no-op check, the command lock and the shown state are all per control, so the small control would stop only its own siblings and both could show a look as active. Use one control with a look filter on its main placement.
 
 ### 6.6 Sample site seed (editable data, not code)
 
@@ -539,6 +556,7 @@ port = 10023
 id = "gym.lights"
 kind = "scene_group"
 label = "Lights"
+# settle_s = 3                 # about the longest fade-out between looks (s): a crossfade, not an error
 
 [[controls.options]]
 key = "full"
@@ -642,7 +660,7 @@ slug = "gym"                    # URL: /panel/gym
 name = "Gym"
 theme = "dark"                  # kiosk theme: dark | light | system (§10.2)
 main = [
-  { control = "gym.lights" },
+  { control = "gym.lights" },               # add options = ["key", ...] to show only some looks here
   { control = "gym.volume", mute = "gym.mute", max_level = 0.75 },   # 0.75 -> step 767 = -0.01 dB
 ]
 advanced = [
@@ -683,9 +701,12 @@ class ControlState:
     status: Status
     available: bool          # False when every command device is OFFLINE/ERROR/DISABLED (UNKNOWN does not disable)
     origin: str | None       # connection id / "api" / "device" / "system"
-    error: str | None
+    error: str | None        # full text (admin, API, audit); panels get a per-viewer wording
+    note: LookNote | None    # scene groups: the structured form of a mixed-look error (never sent)
+    other: bool              # panel views only: a look this placement hides is live (value is None)
     ts: float                # wall clock, for display
     seq: int                 # monotonically increasing per control (clients drop stale messages)
+    # property mixed: ERROR because other looks run next to the (running) shown one
 ```
 
 Live device state is **never persisted**. It is rebuilt from devices on startup `[FH §11]`. The one exception is the last *commanded* value of a `reassert_on` control (§6.2), kept in `control_memory`. After a restart it is shown with status ASSUMED until a device confirms it.
@@ -702,7 +723,7 @@ driver task ──sink(PointEvent|HealthEvent)──► ControlService.queue (as
 ```
 
 - **Reverse index.** Built in `load()` from `both`/`feedback` bindings. Rebuilt on any config change, and each driver's `watch()` set is re-sent.
-- **Scene groups.** An option is active when its primary feedback point reports `True`, and the latest `True` wins. When the active option reports `False` and nothing else is active, the value becomes `null` and no tile lights.
+- **Scene groups.** An option is active while its primary feedback point reports `True`; a newly started option (`False` → `True`) is shown, and re-reports of an option already active (reads, resyncs) never reorder them. When the shown option reports `False`, the newest other active option is shown, or `null` (no tile lights) when none is. **A scene group is CONFIRMED only when the shown option reports active and no other option does.** Otherwise it is ERROR with the shown option as its value and a plain message: "Previous look still running: <labels>" (the shown look is the one the server last commanded), "Several looks running: <labels>" (started elsewhere, e.g. desk presses) or "Look applied, but these could not be stopped: <labels>" (a recall could not stop them and they have not reported stopped since). It heals by itself: when the others report stopped, the group is CONFIRMED again. The same message is the scene group's note on the panels (`[data-look-note]`, worded for the looks that panel's placement shows, §6.5) and the status line on the admin dashboard; on the panels the shown look's tile stays active, with a warning ("Active, another look still on"). **Crossfades settle first.** Looks fade, so two looks reporting running side by side right after a change are normal for a moment: each scene group has a settle window, `settle_s` (default 3 s, 0–60; about the longest fade-out between looks). A mix that feedback alone produced (a desk change, a restart that found two looks running) shows the newest look ASSUMED, without an error, until the window has passed; only a mix that outlives it becomes the ERROR. A select keeps PENDING through it (below). A recall's doubt ("could not be stopped") is never held.
 - **Health.** A `HealthEvent` updates `available` for every control bound to that device and is published as a `health` message. An ONLINE transition triggers `reassert_on` (§6.2) and a `read()` of watched feedback points.
 
 ### 7.3 Command path: optimistic UI and reconciliation
@@ -711,25 +732,57 @@ driver task ──sink(PointEvent|HealthEvent)──► ControlService.queue (as
 command(actor, control, op, value):
   1. authorize + cap (§6.5)            -> 403 / clamp
   2. control.broken or not available   -> ack {ok:false, error:"Lights offline"}   (never queue)
-  3. scene_group select: if state.value == key and state.status in {PENDING, CONFIRMED, ASSUMED}: ack {ok:true, noop:true}
+  3. scene_group select: if state.value == key and state.status in {PENDING, CONFIRMED, ASSUMED}
+       (or ERROR while its feedback reports it running, e.g. next to another look): ack {ok:true, noop:true}
        (protects QLC+ Toggle buttons from being toggled off. PENDING is included: two people
        tapping "Full" inside the 2 s confirm window must not send two pulses, because the second pulse
        would toggle the look OFF. `force_select` and the admin Re-send skip this check, except that they
        refuse — ack {ok:true, noop:true, error:"Already active (confirmed by the device)"}, nothing sent —
-       when the key is CONFIRMED by feedback that can still report: re-pulsing a confirmed look turns it
-       off. Both UIs disable Re-send while the scene is confirmed.)
-  4. send to every command/both binding (gather); DeviceUnavailable -> ack error, state unchanged
+       when the device reports the key running (CONFIRMED, or that ERROR): re-pulsing a running look
+       turns it off. Both UIs disable Re-send while the scene is confirmed.)
+       RE-APPLY: when every command driver of the option has `idempotent_recall` (qlcplus.ws, sim),
+       none of this applies: the select is sent again (start the look, stop every other one), which
+       clears a drifted or mixed stage; force_select / Re-send are not refused either. The per-control
+       lock and the socket rate limits still apply. Panels learn it per control (model `reapply`,
+       `data-reapply="true"`) and then send a repeat tap instead of only nudging the tile.
+  4. send to every command/both binding (gather); DeviceUnavailable -> ack error, state unchanged.
+     "Sent but incomplete" counts as sent: a RecallIncomplete with started=True (a look that could
+     not be stopped) or a failed binding while another was delivered. The state moves to the new
+     value as below, with error = "Look applied, but these could not be stopped: <labels>" /
+     "Not sent to <devices>" (a binding whose send timed out: "Not acknowledged by <devices>", as it
+     may still land), the ack is {ok:true, error:<that warning>} (panels and the dashboard
+     toast it; older clients ignore it) and the audit row carries detail.warning. The looks it could
+     not stop stay in doubt (never a clean CONFIRMED) until they report stopped or a later recall
+     stops them.
   5. state <- value, status = PENDING if any bound device can confirm (READ|SUBSCRIBE and not OFFLINE)
                        else ASSUMED;   origin = actor.conn_id; seq += 1; publish
   6. arm confirm timer (2.0 s; level controls re-arm on each set)
   7. ack {ok:true, applied:value}; audit (coalesced, §9.8)
 reconcile(PointEvent confirmed=True): state <- device value, status CONFIRMED, cancel timer, publish
+   (scene groups: a PENDING select settles only when its look reports active and no other look does;
+   a Running target next to a still-running previous look keeps it PENDING)
 timer expiry: status ERROR "Not confirmed by <device>", read() feedback points, publish (client shows a toast)
+   (scene groups whose look reports active: CONFIRMED when it runs alone — a re-apply that changed
+   nothing pushes nothing — else, once the group's settle window (`settle_s`, opened by the select)
+   has passed, ERROR "Previous look still running: <labels>", which heals to CONFIRMED when they
+   stop; before that it stays PENDING and the settle timer decides. "Not confirmed" keeps the 2 s
+   window. Fades can outlast both, so this is never a wait in recall(): both are service timers.)
+send timeout: a recall still running after send_timeout_s is never cancelled; the command fails
+   ("sent, not acknowledged"), the state keeps its value with error "Sent, not acknowledged" and the
+   feedback is read back. When the recall finishes, its outcome is applied under the control's lock
+   like a deferred event — delivered (or started but incomplete) records the look as if the command
+   had just succeeded and writes its audit row (same actor and op, detail.warning "Applied after a
+   timeout"); a failure clears the note — unless another command for the control ran since.
+toggle hazard: on a path without `idempotent_recall`, a select/force_select of a look the feedback
+   reports running that is not the shown one ("Several looks running: B, A", tap A) is not sent —
+   a pulse would turn it off: ack {ok:true, noop:true, error:"That look is already on"} (not while a
+   select is PENDING: the server just switched away from that look, which is only fading out).
 ```
 
 - **Others see it at once.** The optimistic state goes to every connected panel, so they reflect the change immediately.
 - **Last writer wins.** If the device later reports a different value, for example someone at the desk moving the fader at the same time, the store adopts the device value `[X32 §7.1]`.
 - **X32 levels.** Confirmation comes from the driver's delayed GET (§5.3). For QLC+ scene groups in the seed, it comes from WS `FUNCTION` pushes. The OSC-only brightness stays ASSUMED.
+- **Not in scope: re-asserting a look after a reconnect.** Scene groups are still never re-sent when a device comes back or QLC+ reloads its project (`reassert_on` is ignored for them, §6.4). Re-asserting the selected look for `idempotent_recall` drivers after a QLC+ reconnect is a possible follow-up (issue #13 part 2, item 3); today an operator re-applies it from the panel.
 - **Recovering from wrong assumed state.** If an assumed state is wrong (someone changed lights at the desk with no feedback), the advanced page offers **Re-send** (`force_select`). This is the cost of running OSC with no read-back, and why open decision 1 recommends WS read-back.
 
 ### 7.4 Slider throttling: three layers
@@ -760,7 +813,7 @@ These are pydantic models in `live/protocol.py` and the same schema serves panel
 | C→S | `{"type":"cmd","id":17,"control":"gym.volume","op":"set","value":0.62}` | Ops: `select`, `force_select`, `set`, `toggle` |
 | C→S | `{"type":"activity"}` | Sent at most every 15 s while someone touches the advanced page; keeps elevation alive |
 | S→C | `{"type":"snapshot","build":"…","now":1792345678901,"state":{…},"health":{…},"elevation":{"active":true,"expires_in":118}}` | Full state after `hello`, reconnect or overflow. `now` (server epoch ms) lets the header clock correct a kiosk with no RTC or NTP (§14.1). |
-| S→C | `{"type":"state","control":"…","value":…,"status":"pending","available":true,"origin":"c42","seq":9,"error":null}` | Delta |
+| S→C | `{"type":"state","control":"…","value":…,"status":"pending","available":true,"origin":"c42","seq":9,"error":null,"other":false,"mixed":false}` | Delta. Panel sockets get scene groups as their placement shows them: a hidden live look is `value:null, other:true` (its key is never sent) and a look message names only shown looks; `mixed` is true for an ERROR whose shown look runs next to another one. Both default to `false` (older clients ignore them) |
 | S→C | `{"type":"health","device":"x32","status":"online","detail":""}` | Device chips |
 | S→C | `{"type":"ack","id":17,"ok":true,"applied":0.62,"noop":false}` | Per command |
 | S→C | `{"type":"elevation","active":false}` | Elevation ended; the client runs `location.replace('/panel/<slug>')` `[SEC §2.2]` |
@@ -820,7 +873,7 @@ $AUTOMATION_DATA_DIR/               # /var/lib/automation-server under systemd S
 
 The dev default is `./instance/`, which `.gitignore` already ignores along with `*.db*` and `.sesskey`.
 
-### 8.4 SQLite schema (v1, `user_version = 1`)
+### 8.4 SQLite schema (v2, `user_version = 2`)
 
 The tables are SQLModel models in `db/tables.py`. Every connection sets `PRAGMA journal_mode=WAL` and `PRAGMA foreign_keys=ON`; a foreign-key violation raised as expected in the spike `[SPIKE]`. Timestamps are UTC ISO-8601 strings and JSON columns hold validated pydantic dumps.
 
@@ -863,6 +916,7 @@ CREATE TABLE panel_controls (
   control_id TEXT NOT NULL REFERENCES controls(id) ON DELETE CASCADE,
   section TEXT NOT NULL CHECK (section IN ('main','advanced')), position INTEGER NOT NULL DEFAULT 0,
   max_level REAL, mute_control_id TEXT REFERENCES controls(id) ON DELETE SET NULL, label_override TEXT,
+  options TEXT,                                      -- v2: look filter, JSON option keys; NULL = all
   PRIMARY KEY (panel_id, control_id, section));
 CREATE TABLE panel_tokens (                          -- pairing credentials (revocable)
   id TEXT PRIMARY KEY, panel_id INTEGER NOT NULL REFERENCES panels(id) ON DELETE CASCADE,
@@ -908,7 +962,8 @@ Sources: `[SEC §2.1–2.3, §3.4]`.
 ### 8.5 Migrations, seed, backups
 
 - **Migrations.** `db/migrations.py` holds `MIGRATIONS: list[tuple[int, Callable[[Connection], None]]]`.
-  - On startup: read `PRAGMA user_version`. If it is 0, call `SQLModel.metadata.create_all()` and set it to 1.
+  - On startup: read `PRAGMA user_version`. If it is 0, call `SQLModel.metadata.create_all()` and set it to the current version.
+  - v2: `ALTER TABLE panel_controls ADD COLUMN options TEXT` (a placement's look filter, §6.1). It stores option **keys**, not `control_options.id`, because option rows are re-inserted on every control save. A malformed stored value (or an empty list) is logged and read as `()` — fail closed: the placement shows no look until its looks are picked again (§6.4); it never stops `load_site`.
   - Otherwise, take a `sqlite3` online backup into `backups/` and apply pending steps in one transaction.
   - **Refuse to start** if the DB version is newer than the code. Alembic is deferred until the schema churns `[FH §11]`.
 - **Seed.** `automation-server seed import [--replace] FILE` validates the whole file with the same pydantic models and the validator (§6.4) before writing. `seed export` writes the DB back to TOML with `tomli-w` (round trip checked `[SPIKE]`), so the gym configuration can live in git as a backup.
@@ -1107,7 +1162,7 @@ These are synthesised from `[SEC §3.6–3.8, §6]`.
 The header clock is corrected from the server's `now` in each snapshot (§7.6), because kiosks on an isolated LAN may have no reliable time source (§14.1).
 
 - **Portrait (e.g. 720×1280).** Tiles go in a 2×2 grid on top and a volume card below with a horizontal fader. The layout uses CSS grid with container queries and no JS.
-- **Scene tile.** States: idle; pressed (`scale(.97)`, under 100 ms); pending (pulsing outline, 2 s); active (accent fill, check badge, "Active" text); assumed-active (accent fill, hollow badge); error (toast and revert); unavailable (dimmed, "Lights offline"). Tapping the active tile is a no-op with a gentle nudge animation. `Off` uses an 800 ms hold-to-confirm ring `[SEC §3.7, §6.2]`.
+- **Scene tile.** States: idle; pressed (`scale(.97)`, under 100 ms); pending (pulsing outline, 2 s); active (accent fill, check badge, "Active" text); assumed-active (accent fill, hollow badge); error (toast and revert; the scene group's note says why, e.g. "Previous look still running: Full"); unavailable (dimmed, "Lights offline"). Tapping the active tile is a no-op with a gentle nudge animation, except where the look's drivers re-apply it harmlessly (`reapply`, §7.3): then it is sent again. `Off` uses an 800 ms hold-to-confirm ring `[SEC §3.7, §6.2]`.
 - **Fader.** A native `<input type=range>` with `writing-mode: vertical-lr; direction: rtl` (Chrome 123+) and `touch-action: none` `[SEC §3.8]`. The readout uses `display` (`x32_db`: −∞ … +10 dB). Ticks mark unity (0 dB) and the cap. On a public panel a tap on the track must not jump the level: `fader.js` accepts only drags that start on the thumb. If the native input cannot be restrained that way (**UNVERIFIED**, §17), use a custom `role="slider"` element. The server-side rise limit proposed in critic review R1 would be the backstop.
 - **Mute.** Full fader width, at least 56 px. When muted: solid danger fill, crossed-speaker icon and **MUTED**, and the fader track dims `[SEC §6.4]`.
 - **Status chips.** One per device group (Lights, Sound), with text and a dot, never colour alone `[SEC §6.5]`.
@@ -1155,7 +1210,7 @@ The header clock is corrected from the server's `now` in each snapshot (§7.6), 
 
 - **Layout.** A left sidebar (collapsing to a top bar under 900 px) with Dashboard, Panels, Controls, Devices, Users, Security, Audit, Settings, Brand, System. The header carries the product name, theme toggle and user menu.
 - **Dashboard.** Live through `/ws/admin`: device health cards (with Simulate on `sim`), connected panels (IP, build, last seen), a live control strip where admins can operate any control, broken bindings, lockout badges, and the recent audit log.
-- **Panels.** List; create; edit the main/advanced layout as ordered lists of placements with caps and mute pairing; theme; auth mode and CIDRs; "Pair a kiosk" (shows the code and countdown); tokens with Revoke; PIN override.
+- **Panels.** List; create; edit the main/advanced layout as ordered lists of placements with caps, mute pairing and, for scene groups, the looks shown (one checkbox per option; all ticked stores "all", so looks added later appear; a changed control resets to all); theme; auth mode and CIDRs; "Pair a kiosk" (shows the code and countdown); tokens with Revoke; PIN override.
 - **Controls.** Forms for controls, options and bindings, with an address helper per driver (X32 address picker with discovered names; QLC+ function picker from WS discovery; OSC path to QLC+ channel number). Saving runs validation, and "Test" fires the command.
 - **Devices.** Create and edit with a driver-specific form generated from `config_model`; secret reference; Apply (restart); health detail; Discover.
 - **Users, Security, Audit, Settings, Brand, System:**
@@ -1181,7 +1236,7 @@ The header clock is corrected from the server's `now` in each snapshot (§7.6), 
 |---|---|---|
 | Unit (`tests/unit/`) | X32 fader law, quantization, float32 step compare, mute polarity; QLC+ reply parsing, `\|` guard, name resolution; OSC channel hash (the seed path vectors and the CRC check value); level mapping and caps; theme resolver; settings precedence; seed validation; permission matrix; throttle math; PIN pepper | Plain pytest with `FakeClock` (no sleeps) |
 | Driver contract (`tests/drivers/`) | `x32.osc` against the UDP simulator: GET/SET, no echo → confirm-GET, `/xremote` expiry and renewal, 30 % loss, offline after 6 s, recovery resync, lease-watchdog DEGRADED. `qlcplus.ws` against the WS simulator: catalog, push, exclusive recall, GM re-assert after restart, renumber, hang → reconnect, 401 → ERROR, 4.13 flavor. `qlcplus.osc` against the UDP capture simulator: pulse shape and timing, float values, feedback path. | Simulators as pytest fixtures on ephemeral ports (`serve("127.0.0.1", 0)`), ported from the research tests (23/23 and 7/7 pass on 3.13 `[SPIKE]`) |
-| Service (`tests/core/`) | `ControlService` with `sim`: optimistic → confirmed, timeout → error, assumed for one-way paths, idempotent scene select and `force_select`, a second `select` of the same key while PENDING is a no-op (exactly one pulse reaches `qlcplus_osc`), caps per section, elevation required for advanced, `reassert_on` including after a simulated server restart (value from `control_memory`), `health_from` caps at DEGRADED, broken binding degrades rather than crashes, last-writer-wins on external change, two actors writing one level concurrently end on the device's last value | Async tests (`asyncio_mode = "auto"`) |
+| Service (`tests/core/`) | `ControlService` with `sim`: optimistic → confirmed, timeout → error, assumed for one-way paths, idempotent scene select and `force_select`, a second `select` of the same key while PENDING is a no-op (exactly one pulse reaches `qlcplus_osc`), clean look changes (mixed looks are ERROR until the others stop, incomplete recalls warn and keep the looks in doubt, re-apply only where every driver allows it; `tests/core/test_clean_looks.py`), caps per section, elevation required for advanced, `reassert_on` including after a simulated server restart (value from `control_memory`), `health_from` caps at DEGRADED, broken binding degrades rather than crashes, last-writer-wins on external change, two actors writing one level concurrently end on the device's last value | Async tests (`asyncio_mode = "auto"`) |
 | Web (`tests/web/`) | Login, generic errors, throttle 401→429, hard disable at 100; session rotation and revocation; CSRF (cross-site `Sec-Fetch-Site` → 403, foreign Origin → 403, no-Origin form POST → 403); TrustedHost 400; setup token flow; pairing → cookie → panel; revoked token → ws 4401; allowlist mode; `open` mode `/kiosk?panel=`; pairing global burn after 10 failures; PIN wrong/right/lockout/expiry; **elevation is per browser** (a second client on the same slug, with or without its own credential, is not elevated after the first enters the PIN); PIN throttle per holder plus site-wide floor; admin socket closed with 4401 within 60 s of session kill or logout; panel theme stored server-side, admin cookie ignored on kiosk paths, `theme` push; `/api/openapi.json` admin-only and no `/api/docs`; `Cache-Control: no-store` on admin pages; brand CSS injection rejected; API JSON 404; ws protocol (hello/snapshot/cmd/ack/broadcast); oversize frame, invalid frame (1008) and rate limit (`ack error:"rate"`) | `fastapi.testclient.TestClient(create_app(test_settings))` **as a context manager** so the lifespan runs `[FH §10.5]`; data dir in `tmp_path`; `sim` devices |
 | Robustness | Every driver's `start()` returns at once against an unroutable host (TEST-NET `192.0.2.1`); the OSC decoder survives random and truncated datagrams; the X32 unconnected fallback and the QLC+ feedback listener drop datagrams from foreign source IPs | Plain pytest, plus a small fuzz loop over `drivers/common/osc.py` |
 | Guardrails | White-label denylist over `src/` and `deploy/`; no CDN URLs in `src/`; every FastHTML route has an explicit `name=`; no `from fasthtml.common import *` outside `web/` | grep-style tests |

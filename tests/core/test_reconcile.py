@@ -1,4 +1,5 @@
-"""``core.reconcile``: reverse index, confirm timers and point-event application (pure logic)."""
+"""``core.reconcile``: reverse index, confirm timers, settle windows and point-event application (pure
+logic)."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ from automation_server.core.model import (
     BindingRole,
     Control,
     ControlKind,
+    ControlParams,
     Device,
     Option,
     SiteConfig,
@@ -16,11 +18,12 @@ from automation_server.core.reconcile import (
     ConfirmTimers,
     ReverseIndex,
     SceneTracker,
+    SettleWindows,
     apply_point_event,
     finite_float,
     point_value,
 )
-from automation_server.core.state import StateStore, Status
+from automation_server.core.state import ControlState, LookIssue, LookNote, StateStore, Status
 from automation_server.drivers.base import AddressKind, PointEvent
 
 
@@ -129,6 +132,36 @@ async def test_confirm_timers() -> None:
     timers.arm("d")
     timers.retain(["x"])
     assert timers.next_deadline() is None
+
+
+async def test_settle_windows() -> None:
+    """A window opens on a select or on the first mix (``hold``), ends after ``settle_s`` and is then
+    remembered until the group settles, so a mix that outlived it is never held again."""
+    clock = FakeClock()
+    opened: list[int] = []
+    windows = SettleWindows(clock, on_open=lambda: opened.append(1))
+    looks = Control(id="g", kind=ControlKind.SCENE_GROUP, label="G", params=ControlParams(settle_s=3.0))
+    assert windows.next_deadline() is None and not windows.is_open("g")
+    assert windows.hold(looks)  # the first mix opens the window and is held
+    assert windows.is_open("g") and opened == [1]
+    await clock.advance(2.0)
+    assert windows.hold(looks)  # still inside it
+    await clock.advance(1.0)
+    assert windows.expired() == ["g"] and not windows.is_open("g")
+    assert not windows.hold(looks)  # outlived the window: an error at once, never re-opened
+    windows.close_if_settled(
+        "g",
+        ControlState(value="a", status=Status.ERROR, note=LookNote(LookIssue.SEVERAL_RUNNING, ("a", "b"))),
+    )
+    assert not windows.hold(looks)  # a mixed error is not settled
+    windows.close_if_settled("g", ControlState(value="a", status=Status.CONFIRMED))
+    assert windows.hold(looks) and opened == [1, 1]  # settled: the next mix gets a new window
+    windows.open(looks.model_copy(update={"params": ControlParams(settle_s=0.0)}))  # 0: no window
+    assert not windows.is_open("g") and windows.next_deadline() is None
+    assert not windows.hold(looks.model_copy(update={"params": ControlParams(settle_s=0.0)}))
+    windows.open(looks)
+    windows.retain([])
+    assert windows.next_deadline() is None and windows.hold(looks)  # forgotten: a fresh window
 
 
 def test_scene_tracker() -> None:

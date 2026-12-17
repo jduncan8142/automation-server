@@ -164,6 +164,110 @@ def test_device_group_round_trips_through_export() -> None:
     assert again == site
 
 
+LOOKS = """
+[devices.lights]
+name = "Lights"
+driver = "sim"
+
+[[controls]]
+id = "a.lights"
+kind = "scene_group"
+label = "Lights"
+
+[[controls.options]]
+key = "full"
+label = "Full"
+bindings = [{ device = "lights", address = "/look/full" }]
+
+[[controls.options]]
+key = "half"
+label = "Half"
+bindings = [{ device = "lights", address = "/look/half" }]
+
+[[controls.options]]
+key = "off"
+label = "Off"
+bindings = [{ device = "lights", address = "/look/off" }]
+
+[[panels]]
+slug = "a"
+name = "A"
+main = [{ control = "a.lights", options = ["off", "full", "off"] }]
+advanced = [{ control = "a.lights" }]
+"""
+
+
+def test_placement_look_filter_round_trips(repo: Repo) -> None:
+    """``options`` on a placement imports (duplicates dropped), survives the DB and exports; a placement
+    without it exports without the key (every look)."""
+    site = seed.parse_seed_text(LOOKS)
+    panel = site.panel("a")
+    assert panel is not None
+    assert panel.placement("a.lights", Section.MAIN).options == ("off", "full")  # type: ignore[union-attr]
+    assert panel.placement("a.lights", Section.ADVANCED).options is None  # type: ignore[union-attr]
+    seed.import_site(repo, site)
+    assert repo.load_site() == site
+    data = tomllib.loads(seed.export_text(repo))
+    assert data["panels"][0]["main"] == [{"control": "a.lights", "options": ["off", "full"]}]
+    assert data["panels"][0]["advanced"] == [{"control": "a.lights"}]
+    assert seed.parse_seed_text(seed.export_text(repo)) == site
+
+
+def test_placement_look_filter_is_checked() -> None:
+    # an empty list fails closed (no look, "Needs setup" on that page): a warning, never a refusal
+    empty = seed.parse_seed_text(LOOKS.replace('options = ["off", "full", "off"]', "options = []"))
+    placement = empty.panel("a").placement("a.lights", Section.MAIN)  # type: ignore[union-attr]
+    assert placement is not None and placement.options == ()
+    assert placement.needs_looks(empty.control("a.lights"))  # type: ignore[arg-type]
+    warned = [i for i in empty.shape_issues() if i.code == "placement_options"]
+    assert (
+        warned and not [i for i in warned if i.is_error] and "shows none (Needs setup)" in warned[0].message
+    )
+    # unknown keys are a warning (the import goes ahead; the placement ignores them)
+    site = seed.parse_seed_text(LOOKS.replace('"off", "full", "off"', '"off", "disco"'))
+    issues = [i for i in site.shape_issues() if i.code == "placement_options"]
+    assert issues and not [i for i in issues if i.is_error] and "'disco'" in issues[0].message
+
+
+def test_a_fail_closed_look_filter_survives_export_and_import(
+    repo: Repo, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A filter stored broken loads fail-closed (``()``) and exports as ``options = []``; that backup
+    imports again (a ``placement_options`` warning, not an error) and keeps failing closed — it never
+    turns into "every look"."""
+    seed.import_site(repo, seed.parse_seed_text(LOOKS))
+    with repo.db.connect() as conn:
+        conn.exec_driver_sql(
+            "UPDATE panel_controls SET options = '{broken' WHERE control_id = 'a.lights' AND section = 'main'"
+        )
+    with caplog.at_level("WARNING", logger="automation_server.db.repo"):
+        stored = repo.load_site()
+    assert stored.panel("a").placement("a.lights", Section.MAIN).options == ()  # type: ignore[union-attr]
+    text = seed.export_text(repo)
+    assert tomllib.loads(text)["panels"][0]["main"] == [{"control": "a.lights", "options": []}]
+    restored = seed.parse_seed_text(text)
+    assert restored == stored
+    seed.import_site(repo, restored, replace=True)
+    with caplog.at_level("WARNING", logger="automation_server.db.repo"):
+        again = repo.load_site()
+    assert again == stored
+    placement = again.panel("a").placement("a.lights", Section.MAIN)  # type: ignore[union-attr]
+    assert placement is not None and placement.option_filter(again.control("a.lights")).fails_closed  # type: ignore[arg-type]
+
+
+def test_a_scene_group_settle_time_round_trips(repo: Repo) -> None:
+    """``settle_s`` (about the longest fade-out between looks) is a top-level control key like the
+    other params; the default (3 s) is not exported, a set value is, and a bad one is refused."""
+    site = seed.parse_seed_text(LOOKS.replace('label = "Lights"\n', 'label = "Lights"\nsettle_s = 6.5\n', 1))
+    assert site.control("a.lights").params.settle_s == 6.5  # type: ignore[union-attr]
+    seed.import_site(repo, site)
+    exported = tomllib.loads(seed.export_text(repo))
+    assert [c.get("settle_s") for c in exported["controls"]] == [6.5]
+    assert seed.parse_seed_text(LOOKS).control("a.lights").params.settle_s == 3.0  # type: ignore[union-attr]
+    with pytest.raises(seed.SeedError):
+        seed.parse_seed_text(LOOKS.replace('label = "Lights"\n', 'label = "Lights"\nsettle_s = -1\n', 1))
+
+
 def test_import_site_runs_the_validator(repo) -> None:  # type: ignore[no-untyped-def]
     """``import_site`` refuses a SiteConfig with validation errors even if it skipped the parser."""
     good = seed.parse_seed_text(BASE)

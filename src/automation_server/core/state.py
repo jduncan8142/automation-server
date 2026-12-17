@@ -13,7 +13,17 @@ from typing import Any, Final
 
 from automation_server.clock import Clock
 
-__all__ = ["UNSET", "ControlState", "StateStore", "StateValue", "Status"]
+__all__ = [
+    "LIVE_STATUSES",
+    "MAX_ERROR_LEN",
+    "UNSET",
+    "ControlState",
+    "LookIssue",
+    "LookNote",
+    "StateStore",
+    "StateValue",
+    "Status",
+]
 
 StateValue = float | bool | str | None
 
@@ -24,6 +34,38 @@ class Status(enum.StrEnum):
     CONFIRMED = "confirmed"  # value reported by a device (push, reply, poll, feedback binding)
     ASSUMED = "assumed"  # one-way path: we sent it; nothing can confirm it
     ERROR = "error"  # command failed or was not confirmed in time
+
+
+LIVE_STATUSES: Final = frozenset({Status.PENDING, Status.CONFIRMED, Status.ASSUMED})
+"""Statuses whose value is live: sent, reported or assumed in effect (mirrors ``LIVE_STATUSES`` in
+tiles.js)."""
+MAX_ERROR_LEN: Final = 200
+"""The longest ``ControlState.error`` (and driver-reported problem text) the service keeps."""
+
+
+class LookIssue(enum.StrEnum):
+    """What a scene group's look note is about (``core.looks`` words it per viewer)."""
+
+    PREVIOUS_RUNNING = "previous_running"
+    """The shown look is the one the server last commanded, and others still report active."""
+    SEVERAL_RUNNING = "several_running"
+    """Several looks report active and the shown (newest) one was started elsewhere."""
+    UNSTOPPED = "unstopped"
+    """A recall could not stop these looks and nothing has reported them inactive since."""
+
+
+@dataclass(frozen=True, slots=True)
+class LookNote:
+    """The structured form of a scene group's mixed-look message: ``error`` keeps the full text (admin,
+    dashboard, API, audit), and panels word it again from this for what *they* may see
+    (:func:`automation_server.core.looks.note_text`), so a hidden look's label never reaches them."""
+
+    issue: LookIssue
+    keys: tuple[str, ...]
+    """Option keys the message names, in the order it names them (an unknown key — e.g. a device
+    address a driver reported — is named as itself on admin surfaces and never on a filtered panel)."""
+    extra: str | None = None
+    """Text that follows the look part and names no look (e.g. "Not sent to Audio console")."""
 
 
 @dataclass(slots=True)
@@ -37,6 +79,13 @@ class ControlState:
     origin: str | None = None
     """Connection id / ``"api"`` / ``"device"`` / ``"system"``."""
     error: str | None = None
+    """Human-readable problem or warning (full text: admin surfaces; panels see a per-viewer form)."""
+    note: LookNote | None = None
+    """Scene groups: the structured form of a mixed-look ``error`` (set together with it; cleared by
+    any other ``error``). Never serialized: panel views turn it into their own text."""
+    other: bool = False
+    """Panel views only (:func:`automation_server.core.looks.panel_view`): the live look is one this
+    viewer's placement does not show; ``value`` is then None. Never set on the stored state."""
     ts: float = 0.0
     """Wall clock of the last change, for display."""
     seq: int = 0
@@ -45,9 +94,16 @@ class ControlState:
     as-is), and seqs start from the process start time in milliseconds, so they also keep increasing
     across server restarts (see ``live.protocol``)."""
 
+    @property
+    def mixed(self) -> bool:
+        """A scene group in ERROR because other looks run next to the shown one (or may: a recall could
+        not stop them): the shown look itself is reported running."""
+        return self.status is Status.ERROR and self.note is not None
+
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["status"] = self.status.value
+        data.pop("note", None)  # structured, admin-side detail; ``error`` carries the text
         return data
 
 
@@ -108,9 +164,12 @@ class StateStore:
         available: bool | _Unset = UNSET,
         origin: str | _Unset | None = UNSET,
         error: str | _Unset | None = UNSET,
+        note: LookNote | _Unset | None = UNSET,
         force: bool = False,
     ) -> ControlState | None:
         """Merge the given fields into the control's state.
+
+        ``note`` belongs to ``error``: an ``error`` given without a ``note`` clears the note.
 
         Returns a copy of the new state when anything changed (``seq`` bumped, ``ts`` updated), or
         None when the update was a no-op. ``force=True`` bumps ``seq`` even without a change (used
@@ -121,6 +180,8 @@ class StateStore:
             current = ControlState(ts=self._clock.time(), seq=self._seq.get(control_id, self.seq_base))
             self._states[control_id] = current
             force = True
+        if error is not UNSET and note is UNSET:
+            note = None
         updates: dict[str, Any] = {}
         for name, new in (
             ("value", value),
@@ -128,6 +189,7 @@ class StateStore:
             ("available", available),
             ("origin", origin),
             ("error", error),
+            ("note", note),
         ):
             if new is UNSET:
                 continue

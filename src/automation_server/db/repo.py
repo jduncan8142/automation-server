@@ -16,6 +16,7 @@ PIN overrides and pairing codes — survive a ``seed import --replace`` for pane
 from __future__ import annotations
 
 import json
+import logging
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -28,6 +29,7 @@ from sqlmodel import Session, col, delete, select, update
 
 from automation_server.clock import Clock, SystemClock, parse_iso, utc_iso
 from automation_server.core.model import (
+    OPTION_KEY_RE,
     ActorType,
     Binding,
     BindingRole,
@@ -104,6 +106,8 @@ SETTING_BOUNDS: Final[Mapping[str, tuple[int, int]]] = {
 (a 1-digit PIN, unlimited free PIN attempts, an elevation that never ends)."""
 
 ROLES: Final = frozenset({"admin", "operator"})
+
+log = logging.getLogger(__name__)
 
 
 # --------------------------------------------------------------------------- errors
@@ -243,6 +247,29 @@ def _loads(value: str | None, default: Any = None) -> Any:
     if value is None or value == "":
         return default
     return json.loads(value)
+
+
+def _placement_options(raw: str | None, where: str) -> tuple[str, ...] | None:
+    """A placement's stored look filter (``panel_controls.options``): a JSON list of option keys, NULL
+    = every option. A malformed value (or an empty list) is logged and read as ``()`` — the
+    fail-closed marker: the placement shows no look and grants none ("Needs setup",
+    :meth:`~automation_server.core.model.Placement.shown_options`) — never as "every look" and never
+    as an error: one bad row must not stop ``load_site`` nor reveal hidden looks. Unknown keys stay
+    (``shape_issues`` reports them)."""
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        value = None
+    if (
+        isinstance(value, list)
+        and value
+        and all(isinstance(k, str) and OPTION_KEY_RE.fullmatch(k) for k in value)
+    ):
+        return tuple(value)
+    log.warning("%s: malformed look filter %r: showing no look until it is set again", where, raw[:80])
+    return ()
 
 
 def _id(value: int | None) -> int:
@@ -761,6 +788,7 @@ class Repo:
                     max_level=p.max_level,
                     mute=p.mute_control_id,
                     label_override=p.label_override,
+                    options=_placement_options(p.options, f"panel #{p.panel_id} {p.section}:{p.control_id}"),
                 )
             )
         panels: list[Panel] = []
@@ -807,6 +835,7 @@ class Repo:
                     max_level=p.max_level,
                     mute_control_id=p.mute,
                     label_override=p.label_override,
+                    options=None if p.options is None else json.dumps(list(p.options)),
                 )
             )
         s.flush()

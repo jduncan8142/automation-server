@@ -87,7 +87,7 @@ class FakeLive {
   }
 }
 
-function page(section = 'main', { mods = {}, fetch, extra } = {}) {
+function page(section = 'main', { mods = {}, fetch, extra, tweak } = {}) {
   const doc = new FakeDocument();
   const tile = (key) =>
     h(doc, 'button', { class: 'tile', 'data-tile': true, 'data-control': 'room.lights', 'data-option': key },
@@ -111,6 +111,7 @@ function page(section = 'main', { mods = {}, fetch, extra } = {}) {
   doc.addEventListener('toast', (e) => toasts.push(e.detail));
   const location = { replaced: null, reloaded: 0, replace(u) { this.replaced = u; }, reload() { this.reloaded += 1; } };
   const model = structuredClone({ ...MODEL, section });
+  tweak?.(model);
   const app = new PanelApp(model, { TileGroup, ...mods }, doc, { location, fetch });
   app.live = new FakeLive();
   app.mount();
@@ -152,6 +153,20 @@ test('a noop ack restores the shown state (no state message follows)', () => {
   assert.ok(tile('full').classList.contains('is-pending'));
   app.onMessage({ type: 'ack', id: 1, ok: true, applied: 'full', noop: true });
   assert.ok(!tile('full').classList.contains('is-pending'));
+});
+
+test('a repeat tap re-applies the look when the model allows it, and an incomplete send warns', () => {
+  const plain = page();
+  plain.app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'confirmed', available: true, seq: 11 });
+  plain.tile('full').click();
+  assert.deepEqual(plain.app.live.sent, [], 'no reapply in the model: a repeat tap only nudges');
+
+  const { app, tile, toasts } = page('main', { tweak: (model) => { model.controls['room.lights'].reapply = true; } });
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'confirmed', available: true, seq: 11 });
+  tile('full').click();
+  assert.deepEqual(app.live.sent, [{ control: 'room.lights', op: 'select', value: 'full', type: 'cmd', id: 1 }]);
+  app.onMessage({ type: 'ack', id: 1, ok: true, applied: 'full', noop: false, error: 'Look applied, but these could not be stopped: Off' });
+  assert.deepEqual(toasts.at(-1), { message: 'Lights: Look applied, but these could not be stopped: Off', kind: 'warning', timeout: 5000 });
 });
 
 test('offline taps never fail silently', () => {
@@ -325,6 +340,45 @@ test('Re-send sends one force_select per tap and stays disabled until its ack', 
   app.onMessage({ type: 'ack', id: 2, ok: true, applied: 'full', noop: true, error: 'Already active (confirmed by the device)' });
   assert.equal(toasts.at(-1).kind, 'info');
   assert.match(toasts.at(-1).message ?? toasts.at(-1).text ?? '', /already on/);
+});
+
+test('Re-send stays disabled while a look this placement does not show is active', () => {
+  const extra = (doc) => {
+    doc.body.append(h(doc, 'button', { class: 'btn btn-resend', 'data-resend': 'room.lights' }, 'Re-send'));
+  };
+  const { app, doc } = page('advanced', { extra });
+  const btn = doc.querySelector('[data-resend]');
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'half', status: 'assumed', available: true, seq: 11 });
+  assert.equal(btn.disabled, true, 'the server would refuse it (forbidden)');
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'assumed', available: true, seq: 12 });
+  assert.equal(btn.disabled, false);
+});
+
+test('the hidden-look sentinel keeps Re-send disabled and reaches the tile group', () => {
+  const extra = (doc) => {
+    doc.body.append(h(doc, 'button', { class: 'btn btn-resend', 'data-resend': 'room.lights' }, 'Re-send'));
+  };
+  const { app, doc } = page('advanced', { extra });
+  const btn = doc.querySelector('[data-resend]');
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'assumed', available: true, seq: 11 });
+  assert.equal(btn.disabled, false);
+  app.onMessage({ type: 'state', control: 'room.lights', value: null, other: true, status: 'assumed', available: true, seq: 12 });
+  assert.equal(btn.disabled, true, 'a look this placement hides is live: nothing of ours to re-send');
+  assert.equal(app.state.get('room.lights').other, true);
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'error', mixed: true, available: true, seq: 13 });
+  assert.equal(app.state.get('room.lights').mixed, true);
+  assert.equal(app.state.get('room.lights').other, false);
+});
+
+test('a no-op select with a reason says why (a running look on a toggle path is never pulsed)', () => {
+  const { app, tile, toasts } = page();
+  app.onMessage({ type: 'state', control: 'room.lights', value: 'full', status: 'error', mixed: true, available: true, seq: 11 });
+  tile('off').click();
+  assert.deepEqual(app.live.sent.at(-1), { control: 'room.lights', op: 'select', value: 'off', type: 'cmd', id: 1 });
+  app.onMessage({ type: 'ack', id: 1, ok: true, applied: 'off', noop: true, error: 'That look is already on' });
+  assert.equal(toasts.at(-1).kind, 'info');
+  assert.match(toasts.at(-1).message, /That look is already on/);
+  assert.ok(!tile('off').classList.contains('is-pending'), 'its optimistic state is undone');
 });
 
 test('server values go only to the fader on screen, never to its hidden twin', () => {

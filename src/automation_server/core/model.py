@@ -31,6 +31,7 @@ import ipaddress
 import itertools
 import re
 from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -41,6 +42,8 @@ __all__ = [
     "CONTROL_ID_RE",
     "DEVICE_ID_RE",
     "ENV_SECRET_PREFIX",
+    "EVERY_LOOK",
+    "NO_LOOK",
     "OPTION_KEY_RE",
     "RESERVED_SECRET_NAMES",
     "SLUG_RE",
@@ -57,6 +60,7 @@ __all__ = [
     "Device",
     "DeviceId",
     "DisplayLaw",
+    "LookFilter",
     "Option",
     "OptionKey",
     "Panel",
@@ -256,6 +260,11 @@ class Device(_Model):
         return config
 
 
+DEFAULT_SETTLE_S: Final = 3.0
+"""Default ``ControlParams.settle_s``."""
+MAX_SETTLE_S: Final = 60.0
+
+
 class ControlParams(_Model):
     """Per-control tuning (architecture §6.2)."""
 
@@ -267,6 +276,12 @@ class ControlParams(_Model):
     """Re-send the last commanded value when one of these devices comes back ONLINE. Not a foreign
     key: an unknown device here is a soft error (:meth:`SiteConfig.shape_issues`), never a load failure;
     ``Repo`` refuses to create one."""
+    settle_s: float = Field(DEFAULT_SETTLE_S, ge=0.0, le=MAX_SETTLE_S)
+    """``scene_group`` only: about the longest fade-out between looks, in seconds. Looks that report
+    running side by side within this window after a look change are a crossfade, not an error: a
+    select stays PENDING and a desk change shows the newest look without an error until it passes;
+    only then "Previous look still running" / "Several looks running" (architecture §7.3). 0 = report a
+    mix at once (the confirm window still applies to a select)."""
 
 
 class Binding(_Model):
@@ -339,6 +354,46 @@ class Control(_Model):
     def device_ids(self) -> set[str]:
         return {b.device for _, b in self.iter_bindings()}
 
+    def scene_key(self, value: object) -> str | None:
+        """``value`` as an option key of this scene group (a string; not checked against
+        :attr:`options`), or None: another kind of control, or no look (``None`` / not a string)."""
+        return value if self.kind is ControlKind.SCENE_GROUP and isinstance(value, str) else None
+
+
+@dataclass(frozen=True, slots=True)
+class LookFilter:
+    """The looks of a scene group one placement shows and lets panel actors select: its **look
+    filter** (stored as the placement's ``options``; :meth:`Placement.option_filter` builds this).
+    Every look (:attr:`shows_all`), only :attr:`keys`, or — failing closed — none
+    (:attr:`fails_closed`). A runtime value only: never stored, never sent."""
+
+    keys: frozenset[str] | None = None
+    """The option keys shown; None = every look, an empty set = none (fail closed)."""
+
+    @classmethod
+    def only(cls, keys: Iterable[str]) -> LookFilter:
+        """A filter showing exactly ``keys`` (none at all: fail closed)."""
+        return cls(frozenset(keys))
+
+    @property
+    def shows_all(self) -> bool:
+        return self.keys is None
+
+    @property
+    def fails_closed(self) -> bool:
+        """True when it shows and grants no look ("Needs setup"): a filter none of whose keys exists."""
+        return self.keys is not None and not self.keys
+
+    def allows(self, key: str) -> bool:
+        """True when look ``key`` is shown (and may be selected) through this filter."""
+        return self.keys is None or key in self.keys
+
+
+EVERY_LOOK: Final = LookFilter()
+"""The filter of a placement without one (and of actors that reach every look)."""
+NO_LOOK: Final = LookFilter(frozenset())
+"""The fail-closed filter: no look shown or granted."""
+
 
 class Placement(_Model):
     """A control placed on a panel section (architecture §6.1)."""
@@ -351,6 +406,46 @@ class Placement(_Model):
     mute: ControlId | None = None
     """Paired mute control shown under the fader."""
     label_override: Label | None = None
+    options: tuple[OptionKey, ...] | None = None
+    """``scene_group`` only: the option keys ("looks") this placement shows and lets panel actors
+    select (``None`` = all of them). Duplicates are dropped silently. Keys the control does not have
+    are ignored (a filter where some keys are stale keeps working with the others). **Fail closed:**
+    when none of the listed keys exists — or the list is empty, which is how ``Repo`` reads a stored
+    filter it cannot parse — the placement shows **no** look and grants none (its section says "Needs
+    setup" for that control); a stale or broken filter must never reveal looks it was meant to hide.
+    Both are reported as the ``placement_options`` warning by :meth:`SiteConfig.shape_issues`. The
+    control's own ``options`` are never filtered, so selecting a shown look still stops a hidden one."""
+
+    @field_validator("options")
+    @classmethod
+    def _dedupe_options(cls, options: tuple[str, ...] | None) -> tuple[str, ...] | None:
+        return None if options is None else tuple(dict.fromkeys(options))
+
+    def shown_options(self, control: Control) -> tuple[Option, ...]:
+        """The options of ``control`` this placement shows, in the control's order (see ``options``;
+        empty for a fail-closed filter)."""
+        if self.options is None or control.kind is not ControlKind.SCENE_GROUP:
+            return control.options
+        wanted = set(self.options)
+        return tuple(o for o in control.options if o.key in wanted)
+
+    def option_filter(self, control: Control) -> LookFilter:
+        """The look filter of this placement as a :class:`LookFilter`: the option keys a panel actor
+        sees and may select here (every look when none is set or every look is listed; none when it
+        fails closed)."""
+        if self.options is None or control.kind is not ControlKind.SCENE_GROUP:
+            return EVERY_LOOK
+        shown = self.shown_options(control)
+        return (
+            EVERY_LOOK
+            if shown and len(shown) == len(control.options)
+            else LookFilter.only(o.key for o in shown)
+        )
+
+    def needs_looks(self, control: Control) -> bool:
+        """A scene group placement whose look filter shows no existing look (fail closed: "Needs
+        setup"; :attr:`LookFilter.fails_closed`)."""
+        return self.option_filter(control).fails_closed
 
 
 class Panel(_Model):
@@ -516,7 +611,29 @@ class SiteConfig(_Model):
                             panel_slug=panel.slug,
                         )
                     )
+                if p.options is not None and placed is not None:
+                    issues.extend(_placement_option_issues(panel.slug, p, placed))
         return issues
+
+
+def _placement_option_issues(slug: str, placement: Placement, control: Control) -> list[Issue]:
+    """``placement_options`` warnings for one placement's look filter (never an error: a stale filter
+    must not mark the control broken on every panel or block a seed import)."""
+    where = f"panel {slug!r}: {placement.section.value} placement of {control.id!r}"
+
+    def warn(message: str) -> Issue:
+        return Issue(Severity.WARNING, "placement_options", f"{where} {message}", panel_slug=slug)
+
+    if control.kind is not ControlKind.SCENE_GROUP:
+        return [warn("lists options, but only a scene_group has options (ignored)")]
+    known = {o.key for o in control.options}
+    unknown = [key for key in placement.options or () if key not in known]
+    issues: list[Issue] = []
+    if unknown:
+        issues.append(warn(f"lists unknown options {', '.join(map(repr, unknown))} (ignored)"))
+    if len(unknown) == len(placement.options or ()):
+        issues.append(warn("shows no existing option, so it shows none (Needs setup): pick its looks again"))
+    return issues
 
 
 def _require_unique(values: Iterable[str], what: str) -> None:

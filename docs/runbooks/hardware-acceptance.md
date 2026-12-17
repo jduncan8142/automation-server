@@ -50,6 +50,12 @@ Server host: ________ · Kiosk model / display / Pi OS release / Chromium versio
 | Q6 | `setFunctionStatus` in Design mode (only if WS commands are used) | n/a for OSC commands | | |
 | Q7 | Web API stability over a 48-hour soak | Leave running, then list every status change of the QLC+ devices: `journalctl -u automation-server --since "48 hours ago" \| grep -E 'device (qlc_ws\|qlc_osc):'` (or Admin → Audit, chip "Device health"). No unexplained `-> offline` / `-> error` lines | | |
 | Q8 | The `automation` web account is level 20 and works | Admin → Devices shows QLC+ web online; Discover lists functions | | |
+| Q9 | Hidden ↔ visible look changes leave nothing behind, with long fades | Give two looks long fade-outs. On the advanced page choose a look the main screen hides, then a visible look on the main screen; then the other way round. Watch the stage: no lasting overlap. The panel shows the new look pending (no warning) while the old one fades within the scene group's settle time (`settle_s`), "Previous look still running: …" only when it outlasts it, and confirmed once it has stopped; on the main screen a hidden look is never named ("another look") | | |
+| Q10 | A look started at the desk is stopped by a panel look change | Start a look from the QLC+ function manager (not from the panel), then choose another look on the panel. Is the first look stopped? (Expected over the web API; over OSC only if both are buttons in the same Solo Frame) | | |
+| Q11 | A chaser started at the desk, outside the scene group | Start a chaser from the desk that is not one of the looks, then change look on the panel. Note what happens to it (the server does not stop functions outside the group; record whether it keeps running) | | |
+| Q12 | A Simple Desk override survives a look change | Set a channel in QLC+'s Simple Desk, then change look on the panel. Note whether the override is still there (the server does not reset it) | | |
+| Q13 | When `FUNCTION\|…\|Stopped` is pushed | Stop a look with a long fade-out (from the panel, then from the desk). Note whether the Stopped push arrives at once or when the fade ends (Admin → Dashboard: "Previous look still running" lasts until it arrives) | | |
+| Q14 | Looks that share functions | If a look is a Collection or Chaser that contains another look's scene, change between them on the panel: the new look must not lose that part (a stop cuts it out). Not checked by the server | | |
 
 ## Kiosk
 

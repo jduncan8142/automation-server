@@ -30,6 +30,8 @@ def _note(control: Control, state: ControlState | None, broken: str | None) -> t
         return UNKNOWN_LEVEL_NOTE, "muted"
     if state.status is Status.ERROR:
         return state.error or "Not confirmed by the device", "warn"
+    if state.error:  # sent, but not completely (a look that could not be stopped, a missed device)
+        return state.error, "warn"
     if state.status is Status.ASSUMED:
         return "Assumed · no read-back", "muted"
     return "", ""
@@ -38,6 +40,19 @@ def _note(control: Control, state: ControlState | None, broken: str | None) -> t
 def _note_el(control: Control, state: ControlState | None, broken: str | None) -> Any:
     text, tone = _note(control, state, broken)
     return P(text, cls=f"lc-note is-{tone}" if tone else "lc-note", title=broken or None)
+
+
+def scene_resend_disabled(state: ControlState | None, *, usable: bool, reapply: bool) -> bool:
+    """True when a scene group's Re-send on the dashboard is disabled (mirrors ``resendDisabled`` in
+    admin.js; the panel's advanced page has its own rule): not usable, nothing to re-send yet, or a
+    confirmed scene, which is never re-pulsed (a toggle would turn it off) unless its drivers re-apply a
+    look harmlessly (``reapply``)."""
+    return (
+        not usable
+        or state is None
+        or state.value is None
+        or (state.status is Status.CONFIRMED and not reapply)
+    )
 
 
 def _resend_button(control: Control, *, disabled: bool) -> Any:
@@ -54,7 +69,14 @@ def _resend_button(control: Control, *, disabled: bool) -> Any:
     )
 
 
-def _scene_item(control: Control, state: ControlState | None, broken: str | None, can_operate: bool) -> Any:
+def _scene_item(
+    control: Control,
+    state: ControlState | None,
+    broken: str | None,
+    can_operate: bool,
+    *,
+    reapply: bool = False,
+) -> Any:
     value = state.value if state is not None else None
     pending = state is not None and state.status is Status.PENDING
     assumed = state is not None and state.status is Status.ASSUMED
@@ -90,9 +112,10 @@ def _scene_item(control: Control, state: ControlState | None, broken: str | None
         hx_post=f"/admin/live/{control.id}/resend",
         hx_swap="none",
         hx_disabled_elt="this",
-        title="Re-send the active scene to the device (only while it is not confirmed)",
-        # nothing to re-send yet; a confirmed scene is never re-pulsed (a toggle would turn it off)
-        disabled=disabled or value is None or (state is not None and state.status is Status.CONFIRMED),
+        title="Re-send the active scene to the device (only while it is not confirmed)"
+        if not reapply
+        else "Re-send the active scene to the device (starts it again and stops every other look)",
+        disabled=scene_resend_disabled(state, usable=not disabled, reapply=reapply),
     )
     return Div(
         Div(
@@ -109,6 +132,7 @@ def _scene_item(control: Control, state: ControlState | None, broken: str | None
         data_control=control.id,
         data_kind=control.kind.value,
         data_broken="true" if broken else None,
+        data_reapply="true" if reapply else None,
         data_status=state.status.value if state is not None else "unknown",
     )
 
@@ -196,6 +220,7 @@ def live_controls_card(svc: Services, *, can_operate: bool, can_edit: bool = Fal
     broken = svc.controls.broken()
     pairs = mute_pairs(site)
     paired_mutes = set(pairs.values())
+    reapply = svc.controls.reapply_controls()
     controls = site.controls_by_id()
     top: list[Any] = []
     channels: list[Any] = []
@@ -203,7 +228,7 @@ def live_controls_card(svc: Services, *, can_operate: bool, can_edit: bool = Fal
         state = states.get(control.id)
         why = broken.get(control.id)
         if control.kind is ControlKind.SCENE_GROUP:
-            top.append(_scene_item(control, state, why, can_operate))
+            top.append(_scene_item(control, state, why, can_operate, reapply=control.id in reapply))
         elif control.kind is ControlKind.LEVEL:
             mute_id = pairs.get(control.id)
             mute = controls.get(mute_id) if mute_id else None

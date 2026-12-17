@@ -23,8 +23,21 @@ decisions: [`docs/adr/`](docs/adr/README.md).
 
 **Placement**
 : A control put on a panel section, with a position, an optional `max_level` **cap**, an optional paired
-  `mute` control and an optional label override. The same control can be placed on several panels and
-  in both sections with different caps.
+  `mute` control, an optional label override and, for a `scene_group`, an optional **look filter**. The
+  same control can be placed on several panels and in both sections with different caps and filters,
+  e.g. 4 everyday looks on `main` and all 12 on `advanced`. Never split one set of looks across two
+  scene groups instead. Code: `core/model.py` (`Placement`).
+
+**Look filter**
+: The looks of a `scene_group` one placement shows and lets panel actors select (unset = all). Panels
+  cannot select a look their placement hides and never see its label or key (a live hidden look is
+  "another look"), but choosing a shown look still stops a hidden one. A filter none of whose looks
+  exists any more (or an empty one) **fails closed**: that section shows "Needs setup" for the control
+  and no look. Code names: stored as the placement's `options` (seed key and DB column, a list of option
+  keys); at runtime a `LookFilter` (`Placement.option_filter`; `shows_all`, `allows(key)`,
+  `fails_closed`), with `Placement.shown_options` (the options it renders), `Placement.needs_looks`
+  (fails closed), `ControlService.viewer_options` (a panel viewer's filter) and the layout editor's
+  ticked `row.looks`.
 
 **Admin console**
 : The signed-in pages under `/admin` (dashboard, panels, controls, devices, users, security, audit,
@@ -79,11 +92,48 @@ decisions: [`docs/adr/`](docs/adr/README.md).
 : *Pending*: a command was sent and the device has not answered yet. *Confirmed*: the value was reported
   by a device (push, reply, poll or a feedback binding). *Assumed*: sent over a one-way path that cannot
   confirm (e.g. QLC+ OSC without read-back). Also *unknown* (no information yet) and *error* (failed or
-  not confirmed in time). The UI never shows state by colour alone. Code: `core/state.py`.
+  not confirmed in time). A scene group is *confirmed* only when its look reports active **and no other
+  look does**; otherwise it is *error* with a plain message ("Previous look still running: Full", "Several
+  looks running: …", "Look applied, but these could not be stopped: …") until the others stop; its tile
+  stays active with a warning. That message is a **look note**: kept structured (which looks), so each
+  panel gets it worded for the looks it shows (`core/looks.py`). The UI never shows state by colour
+  alone. Code: `core/state.py`, `core/reconcile.py`.
+
+**Suspect** (look)
+: A look of a scene group that a recall could not prove stopped: the driver could not stop it, or the
+  recall never reached the device that would have. While suspects remain, the new look is not
+  *confirmed* ("Look applied, but these could not be stopped: …"); a look stops being a suspect when it
+  reports inactive or the next recall stops it. Code: `SceneTracker.suspects` (`core/reconcile.py`).
+
+**Owed stops**
+: Stops a QLC+ web-API recall could not send because the connection dropped after it started the new
+  look. The driver remembers them and sends them right after the next connect, but only if the target
+  look is still running and the QLC+ function list is unchanged; a newer recall covering those looks,
+  or a reload that unbinds them, drops them. Code: `_Owed` in `drivers/qlcplus/ws.py`.
+
+**Sent, not acknowledged**
+: A scene recall that went out but got no answer within the send timeout. The command fails, but the
+  state says "Sent, not acknowledged" (never silently unchanged) while the recall may still land, and the
+  feedback is read back. If it lands after all, the look is recorded as if just sent and audited
+  ("Applied after a timeout"). With several bindings, one that timed out next to one that was delivered
+  is "Not acknowledged by <device>", not "Not sent to <device>". Code: `ControlService._late_recall`.
+
+**Settle window** (`settle_s`)
+: A scene group's allowance for crossfades, about its longest fade-out between looks (default 3 s). Looks
+  that still run side by side within it after a look change are not an error: a select stays *pending*,
+  a desk change shows the newest look *assumed*. Only a mix that outlives it becomes the *error*.
 
 **Re-send** (`force_select`)
 : Sending a control's value again even though the server thinks it is already in effect; used when an
-  assumed state is wrong. Available on the advanced page and the admin dashboard.
+  assumed state is wrong. Available on the advanced page and the admin dashboard. Refused for a look the
+  device reports running (a second QLC+ Toggle pulse would turn it off), unless the look can be
+  re-applied.
+
+**Re-apply**
+: Selecting the look that is already shown, to send it again: it starts the look (harmless) and stops
+  every other look of the group, clearing a drifted or mixed stage. Only where every command driver of
+  that look sets `idempotent_recall` (QLC+ over the web API, the `sim` driver); never on QLC+ OSC Toggle
+  buttons. Panels then let a tap on the active tile send instead of only nudging it.
 
 **Re-assert** (`reassert_on`)
 : Re-sending a control's last commanded value when a named device comes back online (e.g. QLC+ resets

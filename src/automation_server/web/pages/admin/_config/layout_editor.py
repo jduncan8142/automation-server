@@ -2,8 +2,9 @@
 
 Each placement row has a control picker, a cap (levels only: shown in **dB** for ``x32_db`` controls and
 in **%** for ``percent`` ones, stored as ``max_level`` 0..1 through ``core.mapping``), a paired mute
-picker (levels only), a label override, and move up / move down / remove buttons; each section has an
-"Add control" button.
+picker (levels only), the looks shown (scene groups only: a checkbox per option, stored as the
+placement's ``options``; every box ticked stores ``None`` so looks added later appear too), a label
+override, and move up / move down / remove buttons; each section has an "Add control" button.
 
 The editor is one ``<form>`` and a small server-side state machine: every edit operation (``op`` =
 ``add:<section>``, ``remove:<section>:<i>``, ``up:…``, ``down:…``, ``refresh``) posts the whole form and
@@ -11,10 +12,12 @@ gets the re-rendered editor back, so unsaved edits survive and nothing depends o
 Saving (no ``op``) parses, validates (inline errors per row) and stores.
 
 Field names are indexed by position: ``<section>-count`` and ``<section>-<i>-control|cap|mute|label``,
-plus two hidden fields per row: ``-was`` (the control the row showed when it was rendered) and
-``-cap_law`` (the unit the cap text is in). When a row's control changes, the cap is converted into the
-new control's unit (a 0 dB cap becomes 75 %, never "0 %"), dropped for controls without a cap, and the
-mute pairing is cleared; a level newly placed on the **main** (public) page starts capped at 0 dB / 75 %.
+the multi-valued ``<section>-<i>-opt`` (one per ticked look), plus hidden fields per row: ``-was`` (the
+control the row showed when it was rendered), ``-cap_law`` (the unit the cap text is in) and, on scene
+group rows, ``-opt_set`` (the look boxes were on the form, so "none posted" means "none ticked"). When a
+row's control changes, the cap is converted into the new control's unit (a 0 dB cap becomes 75 %, never
+"0 %"), dropped for controls without a cap, the mute pairing is cleared and the looks reset to all; a
+level newly placed on the **main** (public) page starts capped at 0 dB / 75 %.
 Caps keep their exact stored value when the shown number was not changed (``0.75`` stays ``0.75``
 instead of becoming the 0 dB grid step ``767/1023``).
 
@@ -30,7 +33,22 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
-from fasthtml.common import H3, Button, Div, Fieldset, Form, Input, Label, Li, Ol, Optgroup, Option, P, Span
+from fasthtml.common import (
+    H3,
+    Button,
+    Div,
+    Fieldset,
+    Form,
+    Input,
+    Label,
+    Legend,
+    Li,
+    Ol,
+    Optgroup,
+    Option,
+    P,
+    Span,
+)
 from fasthtml.common import Select as SelectEl
 from starlette.datastructures import FormData
 
@@ -87,6 +105,8 @@ class PlacementRow:
     """The display law the cap text is written in ('' for rows without a cap)."""
     was: str | None = None
     """The control the row showed when it was rendered (None when the form did not say)."""
+    looks: tuple[str, ...] | None = None
+    """Scene groups: the ticked option keys (None = every look, the placement's ``options = None``)."""
     errors: dict[str, str] = field(default_factory=dict)
 
 
@@ -133,6 +153,8 @@ def _reconcile(section: Section, row: PlacementRow, controls: Mapping[str, Contr
     control = controls.get(row.control)
     law = _law(control)
     changed = row.was is not None and row.was != row.control
+    if changed or control is None or control.kind is not ControlKind.SCENE_GROUP:
+        row.looks = None  # a different control (or no looks to pick): show every look
     if law is None:
         if changed:
             row.cap = row.mute = ""
@@ -157,7 +179,8 @@ def state_from_panel(placements: Sequence[Placement], controls: Mapping[str, Con
     for section in SECTIONS:
         rows = sorted((p for p in placements if p.section is section), key=lambda p: p.position)
         for p in rows:
-            law = _law(controls.get(p.control))
+            control = controls.get(p.control)
+            law = _law(control)
             state[section].append(
                 PlacementRow(
                     control=p.control,
@@ -166,9 +189,20 @@ def state_from_panel(placements: Sequence[Placement], controls: Mapping[str, Con
                     label=p.label_override or "",
                     law=law.value if law is not None else "",
                     was=p.control,
+                    looks=_stored_looks(p, control),
                 )
             )
     return state
+
+
+def _stored_looks(placement: Placement, control: Control | None) -> tuple[str, ...] | None:
+    """The boxes to tick for a stored placement: what it really shows (unknown keys dropped). A filter
+    with no known key fails closed (:meth:`Placement.shown_options`): no box is ticked, and saving asks
+    for a choice instead of quietly showing every look."""
+    if control is None or control.kind is not ControlKind.SCENE_GROUP:
+        return None
+    looks = placement.option_filter(control)
+    return None if looks.shows_all else tuple(o.key for o in control.options if looks.allows(o.key))
 
 
 def parse_rows(form: FormData, controls: Mapping[str, Control] | None = None) -> LayoutState:
@@ -185,6 +219,10 @@ def parse_rows(form: FormData, controls: Mapping[str, Control] | None = None) ->
         for i in range(max(0, min(count, PARSE_LIMIT))):
             prefix = f"{section.value}-{i}"
             was = form.get(f"{prefix}-was")
+            looks = None
+            if form.get(f"{prefix}-opt_set"):  # the look boxes were shown: none posted = none ticked
+                posted = (v.strip()[:64] for v in form.getlist(f"{prefix}-opt") if isinstance(v, str))
+                looks = tuple(dict.fromkeys(v for v in posted if v))[:PARSE_LIMIT]
             row = PlacementRow(
                 control=text_field(form, f"{prefix}-control", max_len=64),
                 cap=text_field(form, f"{prefix}-cap", max_len=16),
@@ -192,6 +230,7 @@ def parse_rows(form: FormData, controls: Mapping[str, Control] | None = None) ->
                 label=text_field(form, f"{prefix}-label", max_len=120),
                 law=text_field(form, f"{prefix}-cap_law", max_len=16),
                 was=was.strip()[:64] if isinstance(was, str) else None,
+                looks=looks,
             )
             if controls is not None:
                 _reconcile(section, row, controls)
@@ -286,6 +325,7 @@ def placements_from_state(
                     row.errors["mute"] = "Pick a mute control"
                 else:
                     mute = row.mute
+            options = _checked_looks(row, control)
             label = row.label or None
             if label is not None and len(label) > 80:
                 row.errors["label"] = "At most 80 characters"
@@ -300,9 +340,28 @@ def placements_from_state(
                     max_level=max_level,
                     mute=mute,
                     label_override=label,
+                    options=options,
                 )
             )
     return placements, ok
+
+
+def _checked_looks(row: PlacementRow, control: Control | None) -> tuple[str, ...] | None:
+    """A scene group row's ticked looks as the placement's ``options`` (errors go onto the row): every
+    look ticked is ``None``, so looks added to the control later appear on this placement too."""
+    if row.looks is None or control is None or control.kind is not ControlKind.SCENE_GROUP:
+        return None
+    keys = [o.key for o in control.options]
+    if not row.looks:
+        row.errors["opt"] = "Tick at least one look"
+        return None
+    unknown = [key for key in row.looks if key not in keys]
+    if unknown:
+        row.errors["opt"] = f"{control.label} has no look {unknown[0]!r} any more: tick again"
+        return None
+    if set(row.looks) == set(keys):
+        return None
+    return tuple(key for key in keys if key in row.looks)
 
 
 # --------------------------------------------------------------------------- rendering
@@ -511,6 +570,8 @@ def _row(
     else:
         details.append(Input(type="hidden", name=cap_id, value=row.cap))
         details.append(Input(type="hidden", name=mute_id, value=row.mute))
+    if control is not None and kind is ControlKind.SCENE_GROUP and control.options:
+        details.append(_looks(prefix, row, control))
     if note is not None:
         details.append(P(Icon("alert-triangle"), Span(note), cls="field-note is-warn", id=f"{cap_id}-note"))
     details.append(
@@ -550,6 +611,56 @@ def _row(
         Div(*details, cls="place-opts" + (" is-level" if law is not None else "")),
         cls="place-row" + (" has-error" if row.errors else ""),
         data_kind=kind.value if kind is not None else "",
+    )
+
+
+def _looks(prefix: str, row: PlacementRow, control: Control) -> Any:
+    """A scene group row's "Looks shown" checkboxes (``<prefix>-opt``, one per option)."""
+    looks_id = f"{prefix}-opt"
+    ticked = set(row.looks) if row.looks is not None else {o.key for o in control.options}
+    hint_id = f"{looks_id}-hint"
+    described = " ".join([hint_id] + ([f"{looks_id}-error"] if "opt" in row.errors else []))
+    return Fieldset(
+        Legend("Looks shown", cls="label"),
+        Input(type="hidden", name=f"{prefix}-opt_set", value="1"),
+        Div(
+            *(
+                Label(
+                    Input(
+                        type="checkbox",
+                        name=looks_id,
+                        value=o.key,
+                        id=f"{looks_id}-{j}",
+                        checked=o.key in ticked,
+                        cls="check-input",
+                    ),
+                    Span(o.label),
+                    cls="check",
+                    fr=f"{looks_id}-{j}",
+                )
+                for j, o in enumerate(control.options)
+            ),
+            cls="check-list",
+        ),
+        P(
+            "Untick looks to keep them off this page. Choosing a shown look still turns off a hidden one.",
+            cls="hint",
+            id=hint_id,
+        ),
+        P(
+            Icon("alert-triangle"),
+            Span(
+                "This page shows no look of this control (its looks were renamed or removed): "
+                "tick the ones to show."
+            ),
+            cls="field-note is-warn",
+        )
+        if row.looks == () and "opt" not in row.errors
+        else "",
+        _err(row, "opt", looks_id),
+        cls="field place-looks",
+        id=looks_id,
+        aria_describedby=described,
     )
 
 
@@ -658,7 +769,9 @@ def LayoutEditor(
         head.append(
             Notice(
                 Span("This layout has problems. ", cls="notice-strong"),
-                "Kiosks show the affected controls disabled until they are fixed.",
+                "Kiosks show the affected controls disabled until they are fixed."
+                if any(i.is_error for i in issues)
+                else "Kiosks keep working; fix these when you can.",
                 IssueList(list(issues)),
                 tone="warn",
                 cls="layout-issues",

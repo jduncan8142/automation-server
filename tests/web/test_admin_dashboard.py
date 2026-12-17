@@ -246,8 +246,10 @@ def test_resend_after_a_command(admin: TestClient) -> None:
 
 def test_resend_of_a_confirmed_scene_sends_nothing(admin: TestClient) -> None:
     """Wave 4 F02: re-pulsing a look the lighting confirms would toggle it off. The button is disabled
-    for a confirmed scene and the route answers an info toast without sending."""
+    for a confirmed scene and the route answers an info toast without sending (here the demo's
+    simulated lighting is made to behave like QLC+ OSC Toggle buttons)."""
     svc = svc_of(admin)
+    _sim(admin, "lights").idempotent_recall = False
     response = admin.post("/api/v1/controls/room.lights/actions", json={"op": "select", "value": "full"})
     assert response.status_code == 200, response.text
     state = admin.portal.call(_after_events, svc, lambda: svc.controls.snapshot(["room.lights"]))
@@ -261,6 +263,25 @@ def test_resend_of_a_confirmed_scene_sends_nothing(admin: TestClient) -> None:
     assert response.status_code == 200 and '"kind":"info"' in response.headers["hx-trigger"]
     assert "nothing was sent" in response.headers["hx-trigger"]
     assert len(sim.history) == before
+
+
+def test_a_confirmed_scene_is_re_sent_where_its_driver_re_applies_harmlessly(admin: TestClient) -> None:
+    """The demo's simulated lighting re-applies a look harmlessly (``idempotent_recall``, like
+    ``qlcplus.ws``): Re-send stays enabled for a confirmed scene and sends it again."""
+    svc = svc_of(admin)
+    response = admin.post("/api/v1/controls/room.lights/actions", json={"op": "select", "value": "full"})
+    assert response.status_code == 200, response.text
+    state = admin.portal.call(_after_events, svc, lambda: svc.controls.snapshot(["room.lights"]))
+    assert state["room.lights"].status.value == "confirmed"
+    sim = _sim(admin, "lights")
+    before = len(sim.history)
+    html = admin.get("/admin").text
+    button = re.search(r'<button[^>]*hx-post="/admin/live/room\.lights/resend"[^>]*>', html)
+    assert button is not None and " disabled " not in button.group(0)
+    assert 'data-reapply="true"' in html
+    response = admin.post("/admin/live/room.lights/resend", headers=HX)
+    assert response.status_code == 200 and '"kind":"success"' in response.headers["hx-trigger"]
+    assert len(sim.history) == before + 1
 
 
 def test_resend_needs_a_session(client: TestClient) -> None:
@@ -367,3 +388,20 @@ def test_an_option_the_wall_panel_holds_is_confirmed_on_the_dashboard(admin: Tes
     buttons = dict(re.findall(r'<button[^>]*data-option="(\w+)"([^>]*)>', html))
     assert "data-confirm=" in buttons["off"] and 'data-confirm-ok="Off"' in buttons["off"]
     assert all("data-confirm" not in attrs for key, attrs in buttons.items() if key != "off")
+
+
+def test_live_notes_show_mixed_looks_and_incomplete_sends() -> None:
+    """The scene line says what is wrong in plain words: the ERROR message, or the warning of a
+    command that was sent but not completely (mirrored by controlNote in admin.js)."""
+    from automation_server.core.model import Control, ControlKind, Option
+    from automation_server.core.state import ControlState, Status
+    from automation_server.web.pages.admin._dashboard.live import _note
+
+    looks = Control(id="l", kind=ControlKind.SCENE_GROUP, label="L", options=(Option(key="a", label="A"),))
+    mixed = ControlState(value="a", status=Status.ERROR, error="Previous look still running: B")
+    assert _note(looks, mixed, None) == ("Previous look still running: B", "warn")
+    pending = ControlState(
+        value="a", status=Status.PENDING, error="Look applied, but these could not be stopped: B"
+    )
+    assert _note(looks, pending, None) == ("Look applied, but these could not be stopped: B", "warn")
+    assert _note(looks, ControlState(value="a", status=Status.CONFIRMED), None) == ("", "")
