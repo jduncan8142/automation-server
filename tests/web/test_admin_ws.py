@@ -21,6 +21,7 @@ from automation_server.clock import FakeClock
 from automation_server.drivers.base import DeviceHealth, Health
 from automation_server.live import admin_ws
 from automation_server.live.admin_ws import HealthHistory
+from automation_server.live.common import RATE_BURST
 from automation_server.live.protocol import CLOSE_POLICY, CLOSE_UNAUTHORIZED
 from automation_server.settings import Settings
 
@@ -163,7 +164,9 @@ def test_excess_commands_are_refused_with_rate(client: TestClient) -> None:
         acks = [_until(ws, "ack") for _ in range(120)]
     rate = [a for a in acks if a["code"] == "rate"]
     assert rate and all(a["ok"] is False for a in rate)
-    assert sum(1 for a in acks if a["ok"]) >= 80
+    # The hello spent one token from the burst, so at least burst - 1 commands pass; refill
+    # during the loop may let a few more through, depending on how fast the runner is.
+    assert sum(1 for a in acks if a["ok"]) >= RATE_BURST - 1
 
 
 def test_ping_pong(client: TestClient) -> None:
