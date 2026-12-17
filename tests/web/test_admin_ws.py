@@ -21,6 +21,7 @@ from automation_server.clock import FakeClock
 from automation_server.drivers.base import DeviceHealth, Health
 from automation_server.live import admin_ws
 from automation_server.live.admin_ws import HealthHistory
+from automation_server.live.common import RATE_BURST
 from automation_server.live.protocol import CLOSE_POLICY, CLOSE_UNAUTHORIZED
 from automation_server.settings import Settings
 
@@ -154,16 +155,19 @@ def test_invalid_frames_close_with_1008(client: TestClient) -> None:
     assert code == CLOSE_POLICY
 
 
-def test_excess_commands_are_refused_with_rate(client: TestClient) -> None:
-    signed_in(client, "alice")
-    with client.websocket_connect("/ws/admin") as ws:
-        _hello(ws)
-        for i in range(120):
-            ws.send_json({"type": "cmd", "id": i, "control": "room.mics", "op": "set", "value": 0.25})
-        acks = [_until(ws, "ack") for _ in range(120)]
-    rate = [a for a in acks if a["code"] == "rate"]
-    assert rate and all(a["ok"] is False for a in rate)
-    assert sum(1 for a in acks if a["ok"]) >= 80
+def test_excess_commands_are_refused_with_rate(make_settings: Callable[..., Settings]) -> None:
+    clock = FakeClock()  # frozen time: the bucket does not refill during the burst
+    with running(app_settings(make_settings), clock=clock) as client:
+        signed_in(client, "alice")
+        with client.websocket_connect("/ws/admin") as ws:
+            _hello(ws)
+            for i in range(120):
+                ws.send_json({"type": "cmd", "id": i, "control": "room.mics", "op": "set", "value": 0.25})
+            acks = [_until(ws, "ack") for _ in range(120)]
+    accepted = int(RATE_BURST) - 1  # the hello spent one token
+    by_id = sorted(acks, key=lambda a: a["id"])  # commands ack in their own time
+    assert all(a["ok"] is True for a in by_id[:accepted])
+    assert all(a["ok"] is False and a["code"] == "rate" for a in by_id[accepted:])
 
 
 def test_ping_pong(client: TestClient) -> None:
