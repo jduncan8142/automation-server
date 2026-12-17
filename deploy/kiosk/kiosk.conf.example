@@ -18,6 +18,7 @@ SERVER=http://192.168.50.2:8000
 #PROFILE_DIR=/home/kiosk/.local/share/panel-kiosk
 
 # Browser binary (default: chromium, else chromium-browser) and extra flags, space-separated, e.g.
-# --force-device-scale-factor=1.25 for a high-DPI panel.
+# --force-device-scale-factor=1.25 for a high-DPI panel, or --force-device-scale-factor=1.5 for the
+# 10.1" Touch Display 2 rotated to 1920x1200 (the page then lays out at 1280x800 CSS px).
 #CHROMIUM=/usr/bin/chromium
 #CHROMIUM_FLAGS=

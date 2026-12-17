@@ -6,7 +6,7 @@ Step-by-step procedures for installing and running automation-server. The design
 | Runbook | When |
 |---|---|
 | [install-server.md](install-server.md) | Putting the server on a Linux box / Raspberry Pi with systemd; network layout and firewall |
-| [kiosk-setup.md](kiosk-setup.md) | Turning a Raspberry Pi with a touch display into a wall panel; pairing; network, browser and physical hardening |
+| [kiosk-setup.md](kiosk-setup.md) | Turning a Raspberry Pi with a touch display into a wall panel; the recommended 10″ in-wall PoE build and parts list; pairing; network, browser and physical hardening |
 | [qlcplus-setup.md](qlcplus-setup.md) | Preparing the QLC+ show file, OSC input, web access and firewall |
 | [x32-setup.md](x32-setup.md) | Preparing a Behringer X32 / Midas M32 and choosing addresses |
 | [hardware-acceptance.md](hardware-acceptance.md) | The on-site checklist to fill in before go-live |

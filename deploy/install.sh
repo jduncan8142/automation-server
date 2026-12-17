@@ -196,7 +196,7 @@ apt_install() {
     ((APT)) || return 0
     local pkg missing=()
     for pkg in "$@"; do
-        dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || missing+=("$pkg")
+        grep -q 'install ok installed' <<<"$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null)" || missing+=("$pkg")
     done
     ((${#missing[@]})) || return 0
     log "installing apt packages: ${missing[*]}"

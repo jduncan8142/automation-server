@@ -2,16 +2,20 @@
 # Set up a Raspberry Pi OS (Bookworm/Trixie, labwc) desktop as a wall-panel kiosk.
 #
 #   sudo deploy/kiosk/install-kiosk.sh --server http://192.168.50.2:8000 --user kiosk
-#        [--panel <slug>|''] [--blank-after <seconds>] [--ntp <server-ip>] [--no-apt] [--allow-admin-user]
+#        [--panel <slug>|''] [--blank-after <seconds>] [--rotate <0|90|180|270>] [--output <name>]
+#        [--ntp <server-ip>] [--no-apt] [--allow-admin-user]
 #
 # Idempotent. It:
 #   - refuses a kiosk user that can become root (sudo group, sudoers rule): Chromium runs in a public room
-#   - installs chromium and curl (plus swayidle/wlopm with --blank-after, chrony with --ntp)
+#   - installs chromium and curl (plus swayidle/wlopm with --blank-after, wlr-randr with --rotate, chrony
+#     with --ntp)
 #   - installs /usr/local/bin/panel-kiosk and writes /etc/panel-kiosk.conf (SERVER, optional PANEL; other
 #     settings in an existing file are kept)
 #   - writes a managed Chromium policy that locks the browser to SERVER (no DevTools, downloads,
 #     printing, file dialogs or other sites, whatever keyboard is plugged in)
 #   - adds the panel-kiosk block to the user's ~/.config/labwc/autostart (managed between markers)
+#   - with --rotate, rotates the output there (wlr-randr) and maps every touchscreen to that output with a
+#     udev rule (WL_OUTPUT), so the compositor applies the same transform to touch
 #   - creates the persistent Chromium profile directory and warns if the root filesystem is an overlay
 #   - with --ntp, points chrony at the automation server so the kiosk clock is right without internet
 # Everything in the kiosk user's home is done as that user (runuser), never as root.
@@ -29,11 +33,15 @@ PANEL=""
 PANEL_SET=0
 KIOSK_USER=${SUDO_USER:-}
 BLANK_AFTER=""
+ROTATE=""
+OUTPUT=""
 NTP=""
 APT=1
 ALLOW_ADMIN_USER=0
 BEGIN_MARK='# >>> panel-kiosk >>>'
 END_MARK='# <<< panel-kiosk <<<'
+TOUCH_RULE=/etc/udev/rules.d/90-panel-kiosk-touch.rules
+DEFAULT_OUTPUT=DSI-1
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
@@ -56,6 +64,11 @@ Usage: sudo $0 --server URL --user NAME [options]
                        kept on later runs, --panel '' removes it
   --blank-after SECS   turn the screen off after SECS idle with swayidle + wlopm (e.g. 1800);
                        kept on later runs unless given again; 0 turns it off
+  --rotate DEG         rotate the display, and touch with it, by 0, 90, 180 or 270 degrees (wlr-randr), e.g.
+                       for a portrait-native Touch Display 2 mounted landscape; kept on later runs unless
+                       given again; 0 removes it
+  --output NAME        the output --rotate turns (default: $DEFAULT_OUTPUT; run wlr-randr in the kiosk session
+                       to list them); kept with the rotation on later runs unless given again
   --ntp HOST           use this NTP server (normally the automation server) via chrony
   --no-apt             do not install packages
   --allow-admin-user   accept a kiosk user that can become root (not recommended)
@@ -69,6 +82,8 @@ while (($#)); do
     --user) KIOSK_USER=${2:?--user needs a name}; shift 2 ;;
     --panel) PANEL=${2?--panel needs a slug (or '' to remove it)}; PANEL_SET=1; shift 2 ;;
     --blank-after) BLANK_AFTER=${2:?--blank-after needs seconds}; shift 2 ;;
+    --rotate) ROTATE=${2:?--rotate needs 0, 90, 180 or 270}; shift 2 ;;
+    --output) OUTPUT=${2:?--output needs an output name, e.g. DSI-1}; shift 2 ;;
     --ntp) NTP=${2:?--ntp needs a host}; shift 2 ;;
     --no-apt) APT=0; shift ;;
     --allow-admin-user) ALLOW_ADMIN_USER=1; shift ;;
@@ -126,6 +141,8 @@ SERVER=${SERVER%/}
     die "--server must look like http://<host>:<port> (no path, no query, no credentials): $SERVER"
 [[ -z $PANEL || $PANEL =~ ^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$ ]] || die "--panel must be a panel slug"
 [[ -z $BLANK_AFTER || $BLANK_AFTER =~ ^[0-9]+$ ]] || die "--blank-after must be a number of seconds"
+[[ -z $ROTATE || $ROTATE =~ ^(0|90|180|270)$ ]] || die "--rotate must be 0, 90, 180 or 270"
+[[ -z $OUTPUT || $OUTPUT =~ ^[A-Za-z0-9._-]+$ ]] || die "--output must be an output name such as DSI-1 or HDMI-A-1"
 [[ -z $NTP || $NTP =~ ^[A-Za-z0-9.:-]+$ ]] || die "--ntp must be a host name or IP address"
 
 admin_reasons=()
@@ -135,7 +152,7 @@ for group in $(id -nG "$KIOSK_USER"); do
     adm) warn "$KIOSK_USER is in the 'adm' group (can read system logs); remove it: sudo gpasswd -d $KIOSK_USER adm" ;;
     esac
 done
-if command -v sudo >/dev/null && LC_ALL=C sudo -n -l -U "$KIOSK_USER" 2>/dev/null | grep -q 'may run the following commands'; then
+if command -v sudo >/dev/null && grep -q 'may run the following commands' <<<"$(LC_ALL=C sudo -n -l -U "$KIOSK_USER" 2>/dev/null)"; then
     admin_reasons+=("allowed to run sudo (sudo -l -U $KIOSK_USER)")
 fi
 if ((${#admin_reasons[@]})); then
@@ -154,7 +171,7 @@ apt_install() {
     ((APT)) || return 0
     local pkg missing=()
     for pkg in "$@"; do
-        dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || missing+=("$pkg")
+        grep -q 'install ok installed' <<<"$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null)" || missing+=("$pkg")
     done
     ((${#missing[@]})) || return 0
     log "installing apt packages: ${missing[*]}"
@@ -173,9 +190,20 @@ if [[ -z $BLANK_AFTER ]]; then # keep the blanking a previous run enabled (insid
     BLANK_AFTER=$(sed -n "/^$BEGIN_MARK\$/,/^$END_MARK\$/s/^swayidle -w timeout \([0-9][0-9]*\) .*/\1/p" <<<"$existing" | head -n 1)
 fi
 [[ $BLANK_AFTER == 0 ]] && BLANK_AFTER="" # --blank-after 0 turns it off
+# Keep the rotation a previous run enabled ("wlr-randr --output NAME --transform DEG", managed block only).
+previous_rotation=$(sed -n "/^$BEGIN_MARK\$/,/^$END_MARK\$/s/^wlr-randr --output \([A-Za-z0-9._-]*\) --transform \([0-9]*\)\$/\1 \2/p" \
+    <<<"$existing" | head -n 1)
+if [[ -n $previous_rotation ]]; then
+    [[ -n $ROTATE ]] || ROTATE=${previous_rotation#* }
+    [[ -n $OUTPUT ]] || OUTPUT=${previous_rotation%% *}
+fi
+OUTPUT=${OUTPUT:-$DEFAULT_OUTPUT}
+[[ $ROTATE == 0 ]] && ROTATE="" # --rotate 0 removes it
+[[ -z $ROTATE && $OUTPUT != "$DEFAULT_OUTPUT" ]] && warn "--output $OUTPUT has no effect without --rotate"
 
 packages=(chromium curl)
 [[ -n $BLANK_AFTER ]] && packages+=(swayidle wlopm)
+[[ -n $ROTATE ]] && packages+=(wlr-randr)
 [[ -n $NTP ]] && packages+=(chrony)
 apt_install "${packages[@]}"
 
@@ -250,18 +278,25 @@ done
 rm -f -- "$policy"
 
 # ------------------------------------------------------------------------------------------ home directory
-log "updating $autostart${BLANK_AFTER:+ (screen off after $BLANK_AFTER s idle)}"
-if [[ -n $BLANK_AFTER ]]; then
-    block=$(sed -e "s|^#swayidle -w timeout [0-9]*|swayidle -w timeout $BLANK_AFTER|" "$SCRIPT_DIR/labwc-autostart")
-else
-    block=$(cat -- "$SCRIPT_DIR/labwc-autostart")
+log "updating $autostart${ROTATE:+ (rotate $OUTPUT by $ROTATE degrees)}${BLANK_AFTER:+ (screen off after $BLANK_AFTER s idle)}"
+block_edits=(-e '') # sed needs at least one expression
+if [[ -n $ROTATE ]]; then
+    block_edits+=(-e "s|^#wlr-randr --output [^ ]* --transform [0-9]*\$|wlr-randr --output $OUTPUT --transform $ROTATE|")
 fi
+if [[ -n $BLANK_AFTER ]]; then
+    block_edits+=(-e "s|^#swayidle -w timeout [0-9]*|swayidle -w timeout $BLANK_AFTER|")
+fi
+block=$(sed "${block_edits[@]}" -- "$SCRIPT_DIR/labwc-autostart")
 if grep -Eq '(^|[[:space:]/])(panel-kiosk|chromium|chromium-browser)([[:space:]]|$)' <<<"$outside"; then
     warn "$autostart already starts chromium or panel-kiosk outside the managed block; remove it"
 fi
 if grep -Eq '^[[:space:]]*swayidle([[:space:]]|$)' <<<"$outside"; then
     warn "$autostart runs swayidle outside the managed block (raspi-config's Screen Blanking adds one):"
     warn "turn Screen Blanking off in raspi-config (Display Options) and use --blank-after instead"
+fi
+if grep -Eq '^[[:space:]]*(wlr-randr|kanshi)([[:space:]]|$)' <<<"$outside"; then
+    warn "$autostart runs wlr-randr or kanshi outside the managed block, which can undo --rotate:"
+    warn "remove it and use --rotate (and --output) instead"
 fi
 content=$block
 [[ -n $outside ]] && content="$outside"$'\n'"$block"
@@ -284,6 +319,31 @@ if [[ $(findmnt -n -o FSTYPE / 2>/dev/null || true) == overlay ]]; then
     warn "PROFILE_DIR in $CONF to a writable partition, or use allowlist mode."
 fi
 
+# ------------------------------------------------------------------------------------------ touch
+# wlroots (labwc) passes a touch through the output's transform only when the touchscreen is mapped to that
+# output; libinput gives the compositor the mapping from the udev property WL_OUTPUT. A kiosk has one
+# display, so every touchscreen goes to the rotated output. udev applies it when the device is added: at
+# the next boot.
+if [[ -n $ROTATE ]]; then
+    rule=$(mktemp)
+    printf '%s\n' \
+        '# Installed by install-kiosk.sh --rotate: map every touchscreen to the rotated output, so the compositor' \
+        "# applies the output's transform to touch. install-kiosk.sh --rotate 0 removes this file." \
+        "ACTION!=\"remove\", SUBSYSTEM==\"input\", KERNEL==\"event*\", ENV{ID_INPUT_TOUCHSCREEN}==\"1\", ENV{WL_OUTPUT}=\"$OUTPUT\"" \
+        >"$rule"
+    if ! cmp -s "$rule" "$TOUCH_RULE"; then
+        log "writing $TOUCH_RULE (touchscreens follow $OUTPUT; applies at the next boot)"
+        install -d -m 0755 -o root -g root "${TOUCH_RULE%/*}"
+        install -m 0644 -o root -g root "$rule" "$TOUCH_RULE"
+        udevadm control --reload-rules 2>/dev/null || true
+    fi
+    rm -f -- "$rule"
+elif [[ -e $TOUCH_RULE ]]; then
+    log "removing $TOUCH_RULE (no rotation)"
+    rm -f -- "$TOUCH_RULE"
+    udevadm control --reload-rules 2>/dev/null || true
+fi
+
 # ------------------------------------------------------------------------------------------ time
 if [[ -n $NTP ]]; then
     log "chrony: using $NTP as the time source"
@@ -298,6 +358,8 @@ if [[ -n $NTP ]]; then
     fi
 fi
 
+rotation=none
+[[ -n $ROTATE ]] && rotation="$OUTPUT by $ROTATE degrees (touch: $TOUCH_RULE)"
 cat <<EOF
 
 Kiosk installed for user '$KIOSK_USER'.
@@ -305,6 +367,7 @@ Kiosk installed for user '$KIOSK_USER'.
   autostart: $autostart
   profile:   $profile (keeps the pairing cookie)
   policy:    ${policy_dirs[*]/%//$POLICY_NAME}
+  rotation:  $rotation
 
 Next:
   1. Make sure the desktop logs in automatically as '$KIOSK_USER' (docs/runbooks/kiosk-setup.md, step 1).

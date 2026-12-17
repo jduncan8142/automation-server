@@ -2,6 +2,11 @@
 # Wall-panel kiosk: lines between these markers are managed by install-kiosk.sh (it replaces them on
 # every run and leaves the rest of ~/.config/labwc/autostart alone).
 #
+# Optional display rotation. Touch Display 2 panels are portrait-native; a panel mounted landscape needs
+# 90 or 270. install-kiosk.sh --rotate DEGREES [--output NAME] enables this line (needs the wlr-randr
+# package) and maps the touchscreens to the same output, so touch follows. It runs before Chromium.
+#wlr-randr --output DSI-1 --transform 90
+#
 # Optional OS-level screen blanking. The panel page dims itself after panel.dim_after_s (2 min by
 # default) and the dim overlay swallows the waking tap; blank the backlight much later than that.
 # install-kiosk.sh --blank-after SECONDS enables this line (needs the swayidle and wlopm packages).
