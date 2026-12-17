@@ -32,7 +32,7 @@ const COOKIE_MAX_AGE = 31536000; // one year, under the 400-day cookie cap
 
 /** True for "light", "dark" and "system". */
 export function isThemeMode(mode) {
-  return typeof mode === 'string' && Object.hasOwn(SCHEMES, mode);
+  return typeof mode === 'string' && Object.prototype.hasOwnProperty.call(SCHEMES, mode);
 }
 
 /** The mode currently on <html> ("system" when missing or invalid). */

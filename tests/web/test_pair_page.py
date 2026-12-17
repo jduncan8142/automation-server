@@ -37,7 +37,10 @@ def test_pair_page_is_an_on_screen_keypad(make_settings: Callable[..., Settings]
         assert 'data-theme="system"' in html[:400] and 'data-theme-key="app"' in html[:400]
         assert "data-pair-keypad" in html and 'method="post" action="/pair"' in html
         assert '<input type="hidden" name="code"' in html  # never a focusable text field (no OS keyboard)
-        assert 'type="text"' not in html and "inputmode" not in html
+        # ...except the no-JS fallback, which keypad.js removes on start (CSS hides it until then)
+        outside = re.sub(r"<div data-pair-fallback.*?</form>", "</form>", html, flags=re.S)
+        assert "data-pair-fallback" in html and "data-pair-fallback" not in outside
+        assert 'type="text"' not in outside and "inputmode" not in outside
         for key in [*"0123456789", "del", "ok"]:
             assert f'data-key="{key}"' in html
         assert html.count('class="pair-digit"') == 6
@@ -196,3 +199,24 @@ def test_oversized_or_unsized_form_posts_are_refused_before_parsing(
             headers={**SAME_ORIGIN, "content-type": "application/x-www-form-urlencoded"},
         )
         assert response.status_code == 411
+
+
+def test_pair_page_has_a_no_js_fallback_field(make_settings: Callable[..., Settings]) -> None:
+    with kiosk_client(make_settings) as client:
+        html = client.get("/pair").text
+    assert "data-pair-fallback" in html
+    assert 'inputmode="numeric"' in html and 'autocomplete="one-time-code"' in html
+    assert 'type="submit"' in html
+
+
+def test_fallback_field_pairs_when_the_keys_never_ran(make_settings: Callable[..., Settings]) -> None:
+    with kiosk_client(make_settings) as client:
+        code, _ = svc_of(client).auth.panels.issue_pairing_code("main")
+        # The hidden field the keys fill comes first and stays empty; the fallback field holds the code.
+        response = client.post(
+            "/pair",
+            data={"code": ["", code]},
+            headers=SAME_ORIGIN,
+            follow_redirects=False,
+        )
+        assert response.status_code == 303 and response.headers["location"] == "/panel/main"

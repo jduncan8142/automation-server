@@ -812,3 +812,145 @@ html:has(.admin-shell) { scroll-padding-top: 96px; }   /* 60 px bar + a field la
   .sg-kiosk-body { grid-template-columns: minmax(0, 1fr); }
   .sg-kiosk-frame { height: auto; }
 }
+
+/* ---- BEGIN generated light-dark() fallback (web/legacy_css.py; do not edit) ---- */
+@supports not (color: light-dark(#000, #fff)) {
+  .pill-ok {
+    color: #09694a;
+  }
+  .pill-warn {
+    color: #8a4504;
+  }
+  .pill-danger {
+    color: #ad1f2b;
+  }
+  .seg-lg .seg-btn[aria-pressed="true"], .seg-lg .seg-btn[aria-selected="true"] {
+    background: #ffffff;
+  }
+  .slider-clip {
+    box-shadow: inset 0 1px 3px rgb(15 23 42 / .08), inset 0 0 0 1px var(--border);
+  }
+  .slider-v .slider-line {
+    background: rgb(15 23 42 / .32);
+  }
+  .slider-v.is-muted .slider-fill {
+    background: rgb(15 23 42 / .2);
+  }
+  .slider-h.slider-touch .slider-line {
+    background: rgb(15 23 42 / .32);
+  }
+  .kiosk-backdrop {
+    background: radial-gradient(1000px 560px at 6% -14%, color-mix(in oklab, var(--accent) 15%, transparent), transparent 66%), radial-gradient(820px 620px at 108% 114%, rgb(140 150 190 / .20), transparent 62%), linear-gradient(180deg, var(--bg), var(--bg-tint));
+  }
+  :where(:root[data-theme="dark"]) .pill-ok {
+    color: var(--ok);
+  }
+  :where(:root[data-theme="dark"]) .pill-warn {
+    color: var(--warn);
+  }
+  :where(:root[data-theme="dark"]) .pill-danger {
+    color: var(--danger);
+  }
+  :where(:root[data-theme="dark"]) .seg-lg .seg-btn[aria-pressed="true"], :where(:root[data-theme="dark"]) .seg-lg .seg-btn[aria-selected="true"] {
+    background: rgb(255 255 255 / .14);
+  }
+  :where(:root[data-theme="dark"]) .slider-clip {
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / .4), inset 0 0 0 1px var(--border);
+  }
+  :where(:root[data-theme="dark"]) .slider-v .slider-line {
+    background: rgb(255 255 255 / .38);
+  }
+  :where(:root[data-theme="dark"]) .slider-v.is-muted .slider-fill {
+    background: rgb(255 255 255 / .2);
+  }
+  :where(:root[data-theme="dark"]) .slider-h.slider-touch .slider-line {
+    background: rgb(255 255 255 / .38);
+  }
+  :where(:root[data-theme="dark"]) .kiosk-backdrop {
+    background: radial-gradient(1000px 560px at 6% -14%, color-mix(in oklab, var(--accent) 15%, transparent), transparent 66%), radial-gradient(820px 620px at 108% 114%, rgb(92 104 168 / .13), transparent 62%), linear-gradient(180deg, var(--bg), var(--bg-tint));
+  }
+  @media (prefers-color-scheme: dark) {
+    :where(:root[data-theme="system"]) .pill-ok, :where(:root:not([data-theme])) .pill-ok {
+      color: var(--ok);
+    }
+    :where(:root[data-theme="system"]) .pill-warn, :where(:root:not([data-theme])) .pill-warn {
+      color: var(--warn);
+    }
+    :where(:root[data-theme="system"]) .pill-danger, :where(:root:not([data-theme])) .pill-danger {
+      color: var(--danger);
+    }
+    :where(:root[data-theme="system"]) .seg-lg .seg-btn[aria-pressed="true"], :where(:root[data-theme="system"]) .seg-lg .seg-btn[aria-selected="true"], :where(:root:not([data-theme])) .seg-lg .seg-btn[aria-pressed="true"], :where(:root:not([data-theme])) .seg-lg .seg-btn[aria-selected="true"] {
+      background: rgb(255 255 255 / .14);
+    }
+    :where(:root[data-theme="system"]) .slider-clip, :where(:root:not([data-theme])) .slider-clip {
+      box-shadow: inset 0 1px 3px rgb(0 0 0 / .4), inset 0 0 0 1px var(--border);
+    }
+    :where(:root[data-theme="system"]) .slider-v .slider-line, :where(:root:not([data-theme])) .slider-v .slider-line {
+      background: rgb(255 255 255 / .38);
+    }
+    :where(:root[data-theme="system"]) .slider-v.is-muted .slider-fill, :where(:root:not([data-theme])) .slider-v.is-muted .slider-fill {
+      background: rgb(255 255 255 / .2);
+    }
+    :where(:root[data-theme="system"]) .slider-h.slider-touch .slider-line, :where(:root:not([data-theme])) .slider-h.slider-touch .slider-line {
+      background: rgb(255 255 255 / .38);
+    }
+    :where(:root[data-theme="system"]) .kiosk-backdrop, :where(:root:not([data-theme])) .kiosk-backdrop {
+      background: radial-gradient(1000px 560px at 6% -14%, color-mix(in oklab, var(--accent) 15%, transparent), transparent 66%), radial-gradient(820px 620px at 108% 114%, rgb(92 104 168 / .13), transparent 62%), linear-gradient(180deg, var(--bg), var(--bg-tint));
+    }
+  }
+  :where(.scheme-light) .pill-ok, .pill-ok:where(.scheme-light) {
+    color: #09694a;
+  }
+  :where(.scheme-light) .pill-warn, .pill-warn:where(.scheme-light) {
+    color: #8a4504;
+  }
+  :where(.scheme-light) .pill-danger, .pill-danger:where(.scheme-light) {
+    color: #ad1f2b;
+  }
+  :where(.scheme-light) .seg-lg .seg-btn[aria-pressed="true"], .seg-lg .seg-btn[aria-pressed="true"]:where(.scheme-light), :where(.scheme-light) .seg-lg .seg-btn[aria-selected="true"], .seg-lg .seg-btn[aria-selected="true"]:where(.scheme-light) {
+    background: #ffffff;
+  }
+  :where(.scheme-light) .slider-clip, .slider-clip:where(.scheme-light) {
+    box-shadow: inset 0 1px 3px rgb(15 23 42 / .08), inset 0 0 0 1px var(--border);
+  }
+  :where(.scheme-light) .slider-v .slider-line, .slider-v .slider-line:where(.scheme-light) {
+    background: rgb(15 23 42 / .32);
+  }
+  :where(.scheme-light) .slider-v.is-muted .slider-fill, .slider-v.is-muted .slider-fill:where(.scheme-light) {
+    background: rgb(15 23 42 / .2);
+  }
+  :where(.scheme-light) .slider-h.slider-touch .slider-line, .slider-h.slider-touch .slider-line:where(.scheme-light) {
+    background: rgb(15 23 42 / .32);
+  }
+  :where(.scheme-light) .kiosk-backdrop, .kiosk-backdrop:where(.scheme-light) {
+    background: radial-gradient(1000px 560px at 6% -14%, color-mix(in oklab, var(--accent) 15%, transparent), transparent 66%), radial-gradient(820px 620px at 108% 114%, rgb(140 150 190 / .20), transparent 62%), linear-gradient(180deg, var(--bg), var(--bg-tint));
+  }
+  :where(.scheme-dark) .pill-ok, .pill-ok:where(.scheme-dark) {
+    color: var(--ok);
+  }
+  :where(.scheme-dark) .pill-warn, .pill-warn:where(.scheme-dark) {
+    color: var(--warn);
+  }
+  :where(.scheme-dark) .pill-danger, .pill-danger:where(.scheme-dark) {
+    color: var(--danger);
+  }
+  :where(.scheme-dark) .seg-lg .seg-btn[aria-pressed="true"], .seg-lg .seg-btn[aria-pressed="true"]:where(.scheme-dark), :where(.scheme-dark) .seg-lg .seg-btn[aria-selected="true"], .seg-lg .seg-btn[aria-selected="true"]:where(.scheme-dark) {
+    background: rgb(255 255 255 / .14);
+  }
+  :where(.scheme-dark) .slider-clip, .slider-clip:where(.scheme-dark) {
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / .4), inset 0 0 0 1px var(--border);
+  }
+  :where(.scheme-dark) .slider-v .slider-line, .slider-v .slider-line:where(.scheme-dark) {
+    background: rgb(255 255 255 / .38);
+  }
+  :where(.scheme-dark) .slider-v.is-muted .slider-fill, .slider-v.is-muted .slider-fill:where(.scheme-dark) {
+    background: rgb(255 255 255 / .2);
+  }
+  :where(.scheme-dark) .slider-h.slider-touch .slider-line, .slider-h.slider-touch .slider-line:where(.scheme-dark) {
+    background: rgb(255 255 255 / .38);
+  }
+  :where(.scheme-dark) .kiosk-backdrop, .kiosk-backdrop:where(.scheme-dark) {
+    background: radial-gradient(1000px 560px at 6% -14%, color-mix(in oklab, var(--accent) 15%, transparent), transparent 66%), radial-gradient(820px 620px at 108% 114%, rgb(92 104 168 / .13), transparent 62%), linear-gradient(180deg, var(--bg), var(--bg-tint));
+  }
+}
+/* ---- END generated light-dark() fallback ---- */

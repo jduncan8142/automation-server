@@ -454,7 +454,17 @@
 .pair-msg-line .icon { width: 18px; height: 18px; flex: none; margin-top: 2px; }
 .pair-msg-line.is-wait { color: var(--warn); }
 .pair .keypad { --key: 76px; gap: 12px 20px; }
-.pair-form { display: grid; }
+.pair-form { display: grid; position: relative; }
+/* No-JS fallback: keypad.js removes it on start. If it never starts, it covers the dead keypad after
+   4 s. Absolute, so it never moves the layout of a working kiosk. */
+.pair-fallback {
+  position: absolute; inset: 0; display: grid; align-content: center; gap: 12px;
+  background: var(--surface); visibility: hidden; animation: pair-fallback-show 0s 4s forwards;
+}
+.pair-fallback-note { font-size: var(--fs-sub); color: var(--text-muted); }
+.pair-fallback-row { display: flex; gap: 12px; }
+.pair-fallback-input { width: 10ch; font-size: 24px; font-variant-numeric: tabular-nums; }
+@keyframes pair-fallback-show { to { visibility: visible; } }
 /* /pair is used on the wall panel itself (touch): the header theme toggle gets 44px targets */
 .app-shell:has(.pair-page) .app-header .theme-toggle.seg-icons .seg-btn { width: 44px; min-height: 44px; }
 .app-shell:has(.pair-page) .app-header .theme-toggle.seg-icons .seg-btn .icon { width: 20px; height: 20px; }
@@ -673,3 +683,60 @@
 }
 :root[data-effects="reduced"] .tile.is-pending,
 :root[data-effects="reduced"] .tile.is-pending .tile-badge { animation-duration: 2.2s; }
+
+/* ---- BEGIN generated light-dark() fallback (web/legacy_css.py; do not edit) ---- */
+@supports not (color: light-dark(#000, #fff)) {
+  .surface-kiosk {
+    --key-bg: rgb(255 255 255 / .86);
+    --key-press: rgb(15 23 42 / .12);
+    --tile-top: rgb(255 255 255 / .94);
+    --tile-bottom: rgb(255 255 255 / .74);
+    --seg-on: #ffffff;
+  }
+  .adv-tabs .seg-btn[aria-selected="false"] {
+    color: var(--text-2);
+  }
+  :where(:root[data-theme="dark"]) .surface-kiosk {
+    --key-bg: rgb(255 255 255 / .085);
+    --key-press: rgb(255 255 255 / .24);
+    --tile-top: rgb(255 255 255 / .075);
+    --tile-bottom: rgb(255 255 255 / .035);
+    --seg-on: rgb(255 255 255 / .14);
+  }
+  :where(:root[data-theme="dark"]) .adv-tabs .seg-btn[aria-selected="false"] {
+    color: var(--text-muted);
+  }
+  @media (prefers-color-scheme: dark) {
+    :where(:root[data-theme="system"]) .surface-kiosk, :where(:root:not([data-theme])) .surface-kiosk {
+      --key-bg: rgb(255 255 255 / .085);
+      --key-press: rgb(255 255 255 / .24);
+      --tile-top: rgb(255 255 255 / .075);
+      --tile-bottom: rgb(255 255 255 / .035);
+      --seg-on: rgb(255 255 255 / .14);
+    }
+    :where(:root[data-theme="system"]) .adv-tabs .seg-btn[aria-selected="false"], :where(:root:not([data-theme])) .adv-tabs .seg-btn[aria-selected="false"] {
+      color: var(--text-muted);
+    }
+  }
+  :where(.scheme-light) .surface-kiosk, .surface-kiosk:where(.scheme-light) {
+    --key-bg: rgb(255 255 255 / .86);
+    --key-press: rgb(15 23 42 / .12);
+    --tile-top: rgb(255 255 255 / .94);
+    --tile-bottom: rgb(255 255 255 / .74);
+    --seg-on: #ffffff;
+  }
+  :where(.scheme-light) .adv-tabs .seg-btn[aria-selected="false"], .adv-tabs .seg-btn[aria-selected="false"]:where(.scheme-light) {
+    color: var(--text-2);
+  }
+  :where(.scheme-dark) .surface-kiosk, .surface-kiosk:where(.scheme-dark) {
+    --key-bg: rgb(255 255 255 / .085);
+    --key-press: rgb(255 255 255 / .24);
+    --tile-top: rgb(255 255 255 / .075);
+    --tile-bottom: rgb(255 255 255 / .035);
+    --seg-on: rgb(255 255 255 / .14);
+  }
+  :where(.scheme-dark) .adv-tabs .seg-btn[aria-selected="false"], .adv-tabs .seg-btn[aria-selected="false"]:where(.scheme-dark) {
+    color: var(--text-muted);
+  }
+}
+/* ---- END generated light-dark() fallback ---- */

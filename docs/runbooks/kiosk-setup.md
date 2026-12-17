@@ -127,6 +127,18 @@ about 40 mm behind the wall surface. Any 2×4 or 3⅝″ steel-stud wall is deep
 - **Scale**: at 1920 × 1200, add `--force-device-scale-factor=1.5` to `CHROMIUM_FLAGS` in
   `/etc/panel-kiosk.conf` to get the layout's 1280 × 800 design target.
 
+### Supported browsers
+
+| Kiosk browser | Status |
+|---|---|
+| Chromium 123+ (the Pi kiosk ships 155) | Full support. This is the target. |
+| iPad Safari, **iPadOS 16.2+** | Full support. Check the version in Settings › General › About. |
+| iPad Safari, iPadOS 15.4 – 16.1 | Works. Colours come from the `light-dark()` fallback; a few tints built with `color-mix()` (soft accent backgrounds, focus glow, status tints) are missing. Update to 16.2+ where the device allows it (iPad Air 2 and mini 4 stop at iPadOS 15). |
+| iPad Safari below 15.4 (e.g. iPadOS 12) | **Not supported.** The panel scripts don't run. `/pair` shows a plain code field after a few seconds so the device can still pair, but the panel page won't work. |
+
+Every iOS browser uses the system WebKit, so installing Chrome on an iPad changes nothing. On an iPad,
+use Guided Access (Settings › Accessibility) to lock it to Safari, and add the panel to the Home Screen.
+
 ## 1. Prepare the OS and the kiosk user
 
 In Raspberry Pi Imager set the hostname (e.g. `panel-main-1`), an **admin user** for SSH (e.g. `admin`),

@@ -9,7 +9,8 @@ keyboard must not pop up on a wall panel). ``static/js/keypad.js`` drives them:
   with ``panel.advanced``) makes the gear go straight to the advanced page instead.
 - :func:`PairKeypad` (``[data-pair-keypad]``): a native ``<form method="post" action="/pair">`` with a
   hidden ``code`` field the keys fill; it submits itself at ``data-length`` digits. ``retry_after``
-  renders a locked keypad with a friendly countdown (``data-retry-after``).
+  renders a locked keypad with a friendly countdown (``data-retry-after``). A plain text field and
+  submit button (``[data-pair-fallback]``) appear after a few seconds if ``keypad.js`` never starts.
 """
 
 from __future__ import annotations
@@ -103,6 +104,34 @@ def PinSheet(
     )
 
 
+def _pair_fallback(length: int) -> Any:
+    """A plain field and submit button for a browser whose ``keypad.js`` never runs.
+
+    ``PairPad`` removes it on start. Until then CSS keeps it hidden for a few seconds, so a working
+    kiosk never shows it, while an old or broken browser can still pair instead of doing nothing.
+    It shares the name ``code`` with the hidden input; the handler takes whichever is non-empty.
+    """
+    return Div(
+        P("The keypad didn't start in this browser. Type the code here instead:", cls="pair-fallback-note"),
+        Div(
+            Input(
+                type="text",
+                name="code",
+                inputmode="numeric",
+                pattern=f"[0-9]{{{length}}}",
+                maxlength=str(length),
+                autocomplete="one-time-code",
+                aria_label="Pairing code",
+                cls="input pair-fallback-input",
+            ),
+            Button("Pair", type="submit", cls="btn btn-primary"),
+            cls="pair-fallback-row",
+        ),
+        cls="pair-fallback",
+        data_pair_fallback=True,
+    )
+
+
 def PairKeypad(
     *,
     length: int = 6,
@@ -150,6 +179,7 @@ def PairKeypad(
         Form(
             Input(type="hidden", name="code", value="", data_pair_code=True),
             Keypad(label="Pairing code keypad", submit_label="Pair"),
+            _pair_fallback(length),
             method="post",
             action="/pair",
             cls="pair-form",
