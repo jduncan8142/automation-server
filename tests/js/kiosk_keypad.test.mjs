@@ -155,7 +155,8 @@ test('cancel and keyboard keys', () => {
 function makePair({ retryAfter } = {}) {
   const doc = new FakeDocument();
   const input = h(doc, 'input', { type: 'hidden', name: 'code', 'data-pair-code': true });
-  const form = h(doc, 'form', { 'data-pair-form': true }, input, keypad(doc));
+  const fallback = h(doc, 'div', { 'data-pair-fallback': true });
+  const form = h(doc, 'form', { 'data-pair-form': true }, input, keypad(doc), fallback);
   let submitted = 0;
   form.requestSubmit = () => {
     submitted += 1;
@@ -182,6 +183,11 @@ test('pairing keypad shows the digits and submits the native form at six', () =>
   assert.equal(input.value, '123456');
   pad.press('7');
   assert.equal(submitted(), 1); // busy: nothing more
+});
+
+test('pairing keypad removes the no-JS fallback field when it starts', () => {
+  const { root } = makePair();
+  assert.equal(root.querySelector('[data-pair-fallback]'), null);
 });
 
 test('pairing keypad stays locked during the countdown', () => {

@@ -1424,3 +1424,40 @@ html:has(.cfg .save-bar) { scroll-padding-bottom: 96px; }
 }
 
 /* ==== END SECTION F2c ===================================================================== */
+
+/* ---- BEGIN generated light-dark() fallback (web/legacy_css.py; do not edit) ---- */
+@supports not (color: light-dark(#000, #fff)) {
+  .live-pill[data-live="on"] {
+    color: #09694a;
+  }
+  .cfg .pair-code {
+    box-shadow: inset 0 1px 3px rgb(15 23 42 / .06);
+  }
+  :where(:root[data-theme="dark"]) .live-pill[data-live="on"] {
+    color: var(--ok);
+  }
+  :where(:root[data-theme="dark"]) .cfg .pair-code {
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / .35);
+  }
+  @media (prefers-color-scheme: dark) {
+    :where(:root[data-theme="system"]) .live-pill[data-live="on"], :where(:root:not([data-theme])) .live-pill[data-live="on"] {
+      color: var(--ok);
+    }
+    :where(:root[data-theme="system"]) .cfg .pair-code, :where(:root:not([data-theme])) .cfg .pair-code {
+      box-shadow: inset 0 1px 3px rgb(0 0 0 / .35);
+    }
+  }
+  :where(.scheme-light) .live-pill[data-live="on"], .live-pill[data-live="on"]:where(.scheme-light) {
+    color: #09694a;
+  }
+  :where(.scheme-light) .cfg .pair-code, .cfg .pair-code:where(.scheme-light) {
+    box-shadow: inset 0 1px 3px rgb(15 23 42 / .06);
+  }
+  :where(.scheme-dark) .live-pill[data-live="on"], .live-pill[data-live="on"]:where(.scheme-dark) {
+    color: var(--ok);
+  }
+  :where(.scheme-dark) .cfg .pair-code, .cfg .pair-code:where(.scheme-dark) {
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / .35);
+  }
+}
+/* ---- END generated light-dark() fallback ---- */

@@ -1059,6 +1059,9 @@ def test_kiosk_launcher_uses_the_documented_chromium_setup() -> None:
     assert re.search(
         r"^#swayidle -w timeout \d+ 'wlopm --off \\\*' resume 'wlopm --on \\\*' &$", autostart, re.M
     )
+    # --rotate enables this line (sticky, like --blank-after); it runs before the launcher starts Chromium.
+    rotate = re.search(r"^#wlr-randr --output [\w.-]+ --transform \d+$", autostart, re.M)
+    assert rotate and rotate.start() < autostart.index("/usr/local/bin/panel-kiosk &")
     conf = (DEPLOY / "kiosk" / "kiosk.conf.example").read_text(encoding="utf-8")
     assert re.search(r"^SERVER=http://[\w.-]+:\d+$", conf, re.MULTILINE)
 
@@ -1076,6 +1079,15 @@ def test_kiosk_installer_writes_a_locked_down_chromium_policy() -> None:
     ):  # fmt: skip
         assert setting in text, setting
     assert "runuser -u" in text, "home-directory work runs as the kiosk user (no symlink tricks as root)"
+
+
+def test_kiosk_installer_rotation_makes_touch_follow_the_output() -> None:
+    """A rotated output alone leaves touch on the panel's native axes: the installer also maps touchscreens
+    to that output (udev WL_OUTPUT), and --rotate 0 removes the mapping again."""
+    text = (DEPLOY / "kiosk" / "install-kiosk.sh").read_text(encoding="utf-8")
+    assert "--rotate)" in text and "^(0|90|180|270)$" in text
+    assert 'ENV{ID_INPUT_TOUCHSCREEN}==\\"1\\", ENV{WL_OUTPUT}=' in text
+    assert re.search(r'rm -f -- "\$TOUCH_RULE"', text)
 
 
 def _smoke_step() -> str:

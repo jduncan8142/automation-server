@@ -99,7 +99,9 @@ async def pair_submit(req: Request) -> Any:
     if (refused := oversized_form(req)) is not None:
         return refused
     form = await req.form()  # read explicitly (architecture §4.2 rule 5)
-    code = str(form.get("code", "")).strip()[:32]
+    # The keys fill a hidden ``code``; the no-JS fallback field has the same name. Take the first
+    # one that holds anything, whichever of the two that is.
+    code = next((c for v in form.getlist("code") if (c := str(v).strip())), "")[:32]
     attempt = await attempt_pairing_async(
         svc.auth.panels,
         svc.auth.pair_throttle,

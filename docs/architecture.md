@@ -1088,7 +1088,7 @@ Combine any mode with the AV VLAN and a firewall rule so only panel IPs and admi
 - Brand inputs: `--brand-accent`, `--brand-accent-dark`, `--brand-font`.
 - `:root[data-theme=light] { color-scheme: light }` and `:root[data-theme=dark] { color-scheme: dark }`.
 
-Kiosk Chromium 155 and evergreen admin browsers support `light-dark()` and `color-mix()` `[SEC §3.1, §4.1]`. If an older admin browser matters, add `@media (prefers-color-scheme: dark)` fallback blocks `[FH §9]`.
+Kiosk Chromium 155 and evergreen admin browsers support `light-dark()` and `color-mix()` `[SEC §3.1, §4.1]`. Safari only has `light-dark()` from 17.5, so each stylesheet that uses it ends with a generated `@supports not (color: light-dark(#000, #fff))` block that repeats every such declaration with plain values for each theme (`web/legacy_css.py`; a test fails while a block is stale). Supported kiosk browsers are listed in `docs/runbooks/kiosk-setup.md` → *Supported browsers*.
 
 ### 10.2 Theme resolution (server-rendered, no flash, no blocking script)
 

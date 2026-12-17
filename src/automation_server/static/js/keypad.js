@@ -332,6 +332,7 @@ export class PairPad {
     this.boxes = [...root.querySelectorAll('[data-pair-digit]')];
     this.count = root.querySelector('[data-pair-count]');
     this.okKey = root.querySelector('[data-key="ok"]');
+    root.querySelector('[data-pair-fallback]')?.remove(); // the keypad works: drop the no-JS field
     this.submitting = false;
     this.lockedUntil = 0;
     this.lockTimer = null;
