@@ -50,7 +50,7 @@
 4. Another organization can reuse the system by supplying a different data directory, with no code changes.
 5. The system runs on an isolated site LAN with no internet. Nothing loads from a CDN at runtime.
 
-**Non-goals for v1:** schedules and macros (v1.1), API tokens for third parties (the schema slot is reserved), X32 meters, HTTPS termination (it is a config switch; see open decision 9), multi-site support, and a show-controller adapter (it needs a control API on the controller's side).
+**Non-goals for v1:** schedules (built in v1.1: `core.schedules`) and macros (v1.1), API tokens for third parties (the schema slot is reserved), X32 meters, HTTPS termination (it is a config switch; see open decision 9), multi-site support, and a show-controller adapter (it needs a control API on the controller's side).
 
 **Constraints that drive the design**
 
@@ -1402,7 +1402,7 @@ Follows `[SEC §3]`.
 10. **Branding editable in the admin UI?** **Recommendation:** not in v1. Branding lives in `config.toml` plus `brand/`, set once per org by the integrator, and the admin shows a preview. Make it editable in v1.1 if non-technical orgs will self-onboard.
 11. **Product name and identifiers.** **Recommendation:** keep the neutral `automation_server` / `automation-server` / `AUTOMATION_` / `as_`, with the default UI name "Control Panel". Rename now, before v1, if you want a product name, because it touches env vars, cookies and unit names.
 12. **License for this repo.** Reuse by other orgs needs a license. **Decided:** MIT (`LICENSE`); the repository is public.
-13. **Scheduled actions** (lights off at closing time, panels asleep overnight). **Recommendation:** defer to v1.1. The live protocol already reserves `sleep`/`wake`.
+13. **Scheduled actions** (lights off at closing time, panels asleep overnight). **Recommendation:** defer to v1.1. The live protocol already reserves `sleep`/`wake`. **As built (v1.1):** timed commands in `core.schedules` (schema v3 `schedules` table, Admin → Schedules): select a look or set a mute once or weekly (optional date range) in the server's time zone; see `docs/runbooks/operations.md#schedules`. Panel `sleep`/`wake` stay reserved.
 
 ---
 

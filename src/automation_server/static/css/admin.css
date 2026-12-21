@@ -1423,6 +1423,14 @@ html:has(.cfg .save-bar) { scroll-padding-bottom: 96px; }
   .sys-detail summary { padding-block: 9px; margin-block: -9px; }
 }
 
+/* Schedules (/admin/schedules): the dialog shows the date for "once" and the days for "weekly". */
+.sched-days { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
+.sched-weekly { display: grid; gap: 14px; }
+.sched-note { margin-bottom: 14px; }
+.sched-days-field { border: 0; padding: 0; margin: 0; min-width: 0; }
+[data-schedule-form]:has(select[name="repeat"] option[value="once"]:checked) .sched-weekly { display: none; }
+[data-schedule-form]:has(select[name="repeat"] option[value="weekly"]:checked) .sched-once { display: none; }
+.sched-table td { vertical-align: top; }
 /* ==== END SECTION F2c ===================================================================== */
 
 /* ---- BEGIN generated light-dark() fallback (web/legacy_css.py; do not edit) ---- */

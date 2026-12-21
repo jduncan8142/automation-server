@@ -276,6 +276,8 @@ class Actor:
     username: str | None = None
     permissions: frozenset[str] = field(default_factory=frozenset)
     ip: str | None = None
+    label: str | None = None
+    """System actors only: what acted (``schedule:<id>``); the audit ``actor_id``."""
 
     @property
     def origin(self) -> str:
@@ -296,7 +298,7 @@ class Actor:
             return self.panel_slug
         if self.kind in (ActorKind.USER, ActorKind.API):
             return self.username or (str(self.user_id) if self.user_id is not None else None)
-        return None
+        return self.label
 
     @classmethod
     def system(cls) -> Actor:

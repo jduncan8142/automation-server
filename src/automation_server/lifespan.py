@@ -40,6 +40,7 @@ from automation_server.auth.sessions import SessionService
 from automation_server.auth.throttle import Throttle, WindowCounter
 from automation_server.clock import Clock, SystemClock
 from automation_server.core.controls import ControlService
+from automation_server.core.schedules import Scheduler
 from automation_server.core.state import StateStore
 from automation_server.core.validate import ValidationReport
 from automation_server.db import seed
@@ -403,6 +404,9 @@ def make_lifespan(
         await devices.start_all(sink=controls.on_driver_event)  # non-blocking; drivers reconnect alone
         bg = Background()
         bg.spawn(controls.run(), name="controls")
+        scheduler = Scheduler(repo, controls, audit, clk)
+        await scheduler.reload()
+        bg.spawn(scheduler.run(), name="scheduler")
         bg.spawn(audit.run(), name="audit")
         bg.spawn(elevation_sweeper(auth.elevations, hub, clk), name="elevation-sweeper")
         bg.spawn(
@@ -431,6 +435,7 @@ def make_lifespan(
             build=build_id(settings),
             started_at=clk.time(),
             started_monotonic=clk.monotonic(),
+            scheduler=scheduler,
         )
         log.info("automation-server %s started (data dir %s)", svc.build, settings.data_dir)
         try:

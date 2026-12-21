@@ -29,16 +29,18 @@ EXPECTED_TABLES = {
     "control_memory",
     "audit_log",
     "api_tokens",
+    "schedules",
 }
 
 
 def v1_database(path: Path) -> Database:
     """A database exactly as a v1 server left it: the current tables minus what later versions added
-    (v2: ``panel_controls.options``), stamped ``user_version = 1``."""
+    (v2: ``panel_controls.options``, v3: ``schedules``), stamped ``user_version = 1``."""
     db = Database(path)
     migrate(db, steps=[], target=1)
     with db.connect() as conn:
         conn.exec_driver_sql("ALTER TABLE panel_controls DROP COLUMN options")
+        conn.exec_driver_sql("DROP TABLE schedules")
     return db
 
 
@@ -55,8 +57,8 @@ def tables(path: Path) -> set[str]:
 def test_fresh_database_gets_full_schema(tmp_path: Path) -> None:
     db = Database(tmp_path / "app.db")
     result = db.migrate(backup_dir=tmp_path / "backups")
-    assert result.created and result.to_version == SCHEMA_VERSION == 2
-    assert db.user_version() == 2
+    assert result.created and result.to_version == SCHEMA_VERSION == 3
+    assert db.user_version() == 3
     assert tables(db.path) >= EXPECTED_TABLES
     assert db.pragma("journal_mode") == "wal"
     assert db.pragma("foreign_keys") == 1
@@ -75,7 +77,7 @@ def test_reopen_is_a_noop(tmp_path: Path) -> None:
     db.close()
     again = Database(tmp_path / "app.db")
     result = again.migrate(backup_dir=tmp_path / "backups")
-    assert not result.changed and result.from_version == 2
+    assert not result.changed and result.from_version == 3
     again.close()
 
 
@@ -150,7 +152,7 @@ def test_v2_adds_the_placement_look_filter_column(tmp_path: Path) -> None:
             "VALUES ((SELECT id FROM panels WHERE slug = 'main'), 'room.lights', 'main', 0)"
         )
     result = db.migrate(backup_dir=tmp_path / "backups")
-    assert (result.from_version, result.to_version) == (1, 2) and result.backup_path is not None
+    assert (result.from_version, result.to_version) == (1, SCHEMA_VERSION) and result.backup_path is not None
     assert "options" in columns(db.path, "panel_controls")
     assert "options" not in columns(result.backup_path, "panel_controls")
     repo = Repo(db)
@@ -165,6 +167,30 @@ def test_v2_adds_the_placement_look_filter_column(tmp_path: Path) -> None:
     )
     repo.replace_site(site)
     assert repo.load_site().panels[0].placements[0].options == ("b",)
+    db.close()
+
+
+def test_v3_adds_the_schedules_table(tmp_path: Path) -> None:
+    """A v2 database gains an empty ``schedules`` table; existing rows are untouched."""
+    from datetime import time
+
+    from automation_server.db.repo import Repo, ScheduleFields
+
+    db = Database(tmp_path / "app.db")
+    migrate(db, steps=[(2, lambda conn: None)], target=2)
+    with db.connect() as conn:
+        conn.exec_driver_sql("DROP TABLE schedules")
+    assert "schedules" not in tables(db.path)
+    result = db.migrate(backup_dir=tmp_path / "backups")
+    assert (result.from_version, result.to_version) == (2, 3) and result.backup_path is not None
+    assert "schedules" in tables(db.path) and "schedules" not in tables(result.backup_path)
+    repo = Repo(db)
+    fields = ScheduleFields(
+        name="Tree", enabled=True, control_id="decor.tree", value="on", repeat="weekly", at_time=time(17, 0),
+        days=frozenset({0, 6}),
+    )  # fmt: skip
+    created = repo.create_schedule(fields)
+    assert repo.list_schedules() == [created] and created.days == frozenset({0, 6})
     db.close()
 
 
