@@ -1,5 +1,6 @@
 """Protocol-level device simulators. They exercise the *real* drivers in tests (ephemeral ports via
-``port=0``) and run standalone with ``automation-server simulate {x32,qlcplus,qlcplus-ws,qlcplus-osc}``.
+``port=0``) and run standalone with
+``automation-server simulate {x32,qlcplus,qlcplus-ws,qlcplus-osc,shelly}``.
 
 Each protocol module exposes a simulator class with ``async start() -> (host, port)`` /
 ``async stop()`` and an ``async serve(host, port, **options)`` coroutine that runs until cancelled
@@ -18,5 +19,6 @@ SIMULATORS: Final[dict[str, str]] = {
     "qlcplus": "automation_server.simulators.qlcplus:serve",
     "qlcplus-ws": "automation_server.simulators.qlcplus_ws:serve",
     "qlcplus-osc": "automation_server.simulators.qlcplus_osc:serve",
+    "shelly": "automation_server.simulators.shelly:serve",
 }
 """CLI name → ``module:coroutine`` (imported lazily)."""

@@ -87,6 +87,11 @@ DRIVER_INFO: Final[Mapping[str, tuple[str, str, str]]] = {
         "Fires Virtual Console buttons and sliders through OSC paths.",
         "lightbulb",
     ),
+    "shelly.rpc": (
+        "Shelly smart plug / relay",
+        "Shelly Gen2+ local RPC (WebSocket): on/off of a plug or relay output, with live feedback.",
+        "power",
+    ),
     "sim": ("Simulator", "An in-process simulated device for demos, training and tests.", "cpu"),
 }
 """``driver kind → (name, one-line description, icon)``; other kinds (entry points) show their kind."""
@@ -116,11 +121,12 @@ LABELS: Final[Mapping[str, str]] = {
 """Field labels clearer than the generated ones (the unit still comes from the name)."""
 PERCENT_FIELDS: Final = frozenset({"drop_rate"})
 """0..1 probabilities shown and typed as 0–100 %."""
-SECRET_DRIVERS: Final = frozenset({"qlcplus.ws"})
+SECRET_DRIVERS: Final = frozenset({"qlcplus.ws", "shelly.rpc"})
 """Built-in drivers that log in with the device's secret."""
 REFERENCE_HELP: Final = (
     "A reference, never the secret itself: file:<name> for a file under the data directory's secrets/, "
-    "or env:AUTOMATION_SECRET_<NAME>. Only drivers that log in (the QLC+ web API) use it."
+    "or env:AUTOMATION_SECRET_<NAME>. Only drivers that log in (the QLC+ web API, a Shelly with a "
+    "password) use it."
 )
 _MISSING: Final = object()
 FieldKind = Literal["bool", "int", "float", "str", "choice", "list"]

@@ -30,6 +30,7 @@ BUILTIN_DRIVERS: Mapping[str, str] = {
     "x32.osc": "automation_server.drivers.x32:X32Driver",
     "qlcplus.ws": "automation_server.drivers.qlcplus.ws:QlcWsDriver",
     "qlcplus.osc": "automation_server.drivers.qlcplus.osc:QlcOscDriver",
+    "shelly.rpc": "automation_server.drivers.shelly:ShellyDriver",
     "sim": "automation_server.drivers.sim:SimDriver",
 }
 """``show.conductor`` stays unregistered until a show controller has an API (see drivers/conductor.py)."""

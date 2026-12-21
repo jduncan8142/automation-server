@@ -13,6 +13,7 @@ Commands::
     simulate x32 [--host H] [--port P]
     simulate qlcplus-ws [--host H] [--port P] [--seed FILE] [--password-file FILE]
     simulate qlcplus-osc [--host H] [--port P] [--seed FILE]
+    simulate shelly [--host H] [--port P] [--switches N] [--password-file FILE]
     simulate qlcplus [--host H] [--seed FILE] [--osc-port P] [--ws-port P] [--password-file FILE]
                      [--gm-path PATH]   one linked QLC+ (OSC input + web API) built from a site seed
 
@@ -640,11 +641,12 @@ def cmd_panel_pair_code(args: argparse.Namespace) -> int:
 
 
 _SIMULATE_OPTIONS: dict[str, tuple[str, ...]] = {
-    "port": ("x32", "qlcplus-ws", "qlcplus-osc"),
+    "port": ("x32", "qlcplus-ws", "qlcplus-osc", "shelly"),
     "seed": ("qlcplus", "qlcplus-ws", "qlcplus-osc"),
     "osc_port": ("qlcplus",),
     "ws_port": ("qlcplus",),
-    "password_file": ("qlcplus", "qlcplus-ws"),
+    "password_file": ("qlcplus", "qlcplus-ws", "shelly"),
+    "switches": ("shelly",),
     "gm_path": ("qlcplus",),
 }
 """``simulate`` option → the devices it applies to."""
@@ -688,6 +690,10 @@ def _simulate_kwargs(args: argparse.Namespace) -> dict[str, Any]:
         kwargs.update(functions=dict(show.functions), types={}, username=show.username)
     elif device == "qlcplus-osc" and show is not None:
         kwargs["solo_frames"] = show.frames
+    elif device == "shelly" and args.switches is not None:
+        if not 1 <= args.switches <= 4:
+            raise CliError("--switches must be 1-4", EXIT_USAGE)
+        kwargs["switches"] = args.switches
     return kwargs
 
 
@@ -792,9 +798,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--seed: its functions, Solo Frames and Grand Master path), so a test instance pointed at "
         "127.0.0.1 can exercise a site's lighting path end to end.",
     )
-    p.add_argument("device", choices=["x32", "qlcplus", "qlcplus-ws", "qlcplus-osc"])
+    p.add_argument("device", choices=["x32", "qlcplus", "qlcplus-ws", "qlcplus-osc", "shelly"])
     p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--port", type=int, help="x32, qlcplus-ws, qlcplus-osc: the port to listen on")
+    p.add_argument("--port", type=int, help="x32, qlcplus-ws, qlcplus-osc, shelly: the port to listen on")
     p.add_argument(
         "--seed",
         type=Path,
@@ -807,7 +813,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--password-file",
         type=Path,
         metavar="FILE",
-        help="qlcplus, qlcplus-ws: require web API Basic auth with the password in FILE",
+        help="qlcplus, qlcplus-ws: web API Basic auth; shelly: digest auth (password in FILE)",
     )
     p.add_argument(
         "--gm-path",
@@ -816,6 +822,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="qlcplus: OSC path bound to the Grand Master (repeatable; default: the seed's "
         "qlcplus.osc level paths)",
     )
+    p.add_argument("--switches", type=int, help="shelly: number of relay outputs (default 1)")
     p.set_defaults(func=cmd_simulate)
     return parser
 
