@@ -167,7 +167,12 @@ def device_address(device: Device, driver: Any = None) -> str:
     return ""
 
 
-_DRIVER_ICONS: Final = {"x32.osc": "sliders-vertical", "qlcplus.ws": "lightbulb", "qlcplus.osc": "lightbulb"}
+_DRIVER_ICONS: Final = {
+    "x32.osc": "sliders-vertical",
+    "qlcplus.ws": "lightbulb",
+    "qlcplus.osc": "lightbulb",
+    "shelly.rpc": "power",
+}
 
 
 def device_icon(device: Device, driver: Any = None) -> str:

@@ -77,7 +77,7 @@ decisions: [`docs/adr/`](docs/adr/README.md).
 
 **Driver**
 : The code that speaks one device protocol behind the common `Driver` interface: `x32.osc`,
-  `qlcplus.osc`, `qlcplus.ws`, `sim`. Drivers normalize values (levels 0..1, mute true = muted), own
+  `qlcplus.osc`, `qlcplus.ws`, `shelly.rpc` (Shelly plugs and relays, on/off), `sim`. Drivers normalize values (levels 0..1, mute true = muted), own
   their reconnects, and accept only allowlisted addresses. Others plug in through the
   `automation_server.drivers` entry-point group. Code: `drivers/`.
 
