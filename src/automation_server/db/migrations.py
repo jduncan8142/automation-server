@@ -30,7 +30,7 @@ __all__ = ["MIGRATIONS", "SCHEMA_VERSION", "MigrationResult", "SchemaTooNew", "m
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 Migration = Callable[[Connection], None]
 
@@ -40,7 +40,12 @@ def _v2_placement_options(conn: Connection) -> None:
     conn.exec_driver_sql("ALTER TABLE panel_controls ADD COLUMN options TEXT")
 
 
-MIGRATIONS: list[tuple[int, Migration]] = [(2, _v2_placement_options)]
+def _v3_schedules(conn: Connection) -> None:
+    """v3: timed looks and on/off actions (``schedules``)."""
+    tables.ScheduleRow.__table__.create(conn)  # type: ignore[attr-defined]
+
+
+MIGRATIONS: list[tuple[int, Migration]] = [(2, _v2_placement_options), (3, _v3_schedules)]
 """Upgrade steps for versions above 1, in ascending order."""
 
 

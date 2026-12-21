@@ -215,6 +215,32 @@ restarts. To rotate a PIN with immediate effect, use Admin → Security → PIN 
 panels again at once). A lost kiosk or a kiosk that leaves the building: Admin → Panels → revoke its
 token.
 
+## Schedules
+
+Admin → Schedules runs a look (any scene group option: lighting looks, smart plug On/Off) or a mute
+at a set time, either **once** on a date or **weekly** on chosen days, optionally only between two
+dates (e.g. tree lights Dec 1 – Jan 6). Admins add and edit them; operators see them and can "Run
+now".
+
+- **Time zone.** Times are wall-clock times in the server's time zone, shown at the top of the page
+  and kept across daylight saving changes. A new VM is often on UTC; set the site's zone once and
+  restart the service:
+
+  ```bash
+  timedatectl                                   # check "Time zone"
+  sudo timedatectl set-timezone America/Chicago
+  sudo systemctl restart automation-server
+  ```
+
+- **Late or missed.** A run noticed up to 5 minutes late still happens (a restart at 8:59 for a 9:00
+  look); later than that it is shown as "Missed" and not run. A device that is offline at the time is
+  retried every 20 seconds within those 5 minutes, then "Failed".
+- **Never in the past.** Saving, editing or enabling a schedule only arms future times.
+- **Audit.** Each run is a `schedule_run` row plus the usual `control_command` row with actor
+  `schedule:<id>`; edits are `schedule_changed`. Schedules live in the database (backups include
+  them), not in `seed.toml`: a seed import never removes them, and a schedule whose control or look
+  is gone shows "Needs setup" and does nothing.
+
 ## Audit log
 
 Admin → Audit lists logins, PIN attempts, elevations, pairing, configuration changes and control

@@ -823,12 +823,35 @@ def _sign_in(client: TestClient, role: str = "admin") -> int:
     return int(user.id)
 
 
+def _a_schedule(svc: Services) -> str:
+    """A schedule on the first scene group's first look (created on first use), so the schedules
+    page and its edit dialog render a real row."""
+    from datetime import time
+
+    from automation_server.core.model import ControlKind
+    from automation_server.db.repo import ScheduleFields
+
+    existing = svc.repo.list_schedules()
+    if existing:
+        return str(existing[0].id)
+    control = next(c for c in svc.repo.list_controls() if c.kind is ControlKind.SCENE_GROUP)
+    fields = ScheduleFields(
+        name=control.label, enabled=True, control_id=control.id, value=control.options[0].key,
+        repeat="weekly", at_time=time(9, 0), days=frozenset({6}),
+    )  # fmt: skip
+    created = svc.repo.create_schedule(fields)
+    if svc.scheduler is not None:
+        svc.scheduler._schedules = svc.repo.list_schedules()
+    return str(created.id)
+
+
 PATH_VALUES: dict[str, Callable[[Services, int], str | None]] = {
     "slug": lambda svc, _: next((p.slug for p in svc.repo.list_panels()), None),
     "control_id": lambda svc, _: next((c.id for c in svc.repo.list_controls()), None),
     "device_id": lambda svc, _: next((d.id for d in svc.repo.list_devices()), None),
     "user_id": lambda _, user_id: str(user_id),
     "card": lambda *_: "sessions",
+    "schedule_id": lambda svc, _: _a_schedule(svc),
 }
 """How the page audit fills each path parameter of a GET route (from the demo seed). A new GET route
 with another parameter fails :func:`test_rendered_pages_are_csp_safe` until it is listed here."""

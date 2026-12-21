@@ -104,8 +104,8 @@ def test_unknown_panel_goes_to_kiosk_and_unknown_pages_are_404(client: TestClien
 
 def test_every_page_module_is_reachable(client: TestClient) -> None:
     for path in ["/login", "/setup", "/pair", "/styleguide", "/admin", "/admin/panels", "/admin/controls",
-                 "/admin/devices", "/admin/users", "/admin/security", "/admin/audit", "/admin/settings",
-                 "/admin/brand", "/admin/system"]:  # fmt: skip
+                 "/admin/devices", "/admin/schedules", "/admin/users", "/admin/security", "/admin/audit",
+                 "/admin/settings", "/admin/brand", "/admin/system"]:  # fmt: skip
         assert client.get(path).status_code == 200, path
     assert client.get("/kiosk", follow_redirects=False).headers["location"] == "/pair"
 
@@ -116,7 +116,7 @@ def test_ui_mount_is_last_and_routes_are_named(make_settings: Callable[..., Sett
     web = app.routes[-1].app
     names = [route.name for route in web.routes]  # type: ignore[attr-defined]
     assert all(names) and len(names) == len(set(names))
-    assert len(all_routers()) == 18
+    assert len(all_routers()) == 19
 
 
 def test_first_run_writes_secrets_and_setup_token(client: TestClient, settings: Settings) -> None:

@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from automation_server.auth.throttle import Throttle, WindowCounter
     from automation_server.clock import Clock
     from automation_server.core.controls import ControlService
+    from automation_server.core.schedules import Scheduler
     from automation_server.core.state import StateStore
     from automation_server.db.engine import Database
     from automation_server.db.repo import Repo
@@ -96,6 +97,8 @@ class Services:
     """Wall-clock start time (epoch seconds)."""
     started_monotonic: float
     console: ConsoleState = field(default_factory=ConsoleState)
+    scheduler: Scheduler | None = None
+    """Timed looks and on/off actions (``core.schedules``); None only in hand-built test services."""
 
     def uptime(self) -> float:
         return max(0.0, self.clock.monotonic() - self.started_monotonic)

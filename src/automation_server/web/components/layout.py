@@ -154,6 +154,7 @@ ADMIN_NAV: Final[tuple[tuple[str, str, str], ...]] = (
     ("panels", "Panels", "/admin/panels"),
     ("controls", "Controls", "/admin/controls"),
     ("devices", "Devices", "/admin/devices"),
+    ("schedules", "Schedules", "/admin/schedules"),
     ("users", "Users", "/admin/users"),
     ("security", "Security", "/admin/security"),
     ("audit", "Audit", "/admin/audit"),
@@ -164,7 +165,7 @@ ADMIN_NAV: Final[tuple[tuple[str, str, str], ...]] = (
 """``(key, label, href)`` of the admin sidebar; ``admin_page(active=<key>)``."""
 
 ADMIN_NAV_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
-    ("Operate", ("dashboard", "panels", "controls", "devices")),
+    ("Operate", ("dashboard", "panels", "controls", "devices", "schedules")),
     ("Access", ("users", "security", "audit")),
     ("Configure", ("settings", "brand", "system")),
 )
@@ -175,6 +176,7 @@ ADMIN_NAV_ICONS: Final[Mapping[str, str]] = {
     "panels": "panels-top-left",
     "controls": "sliders-horizontal",
     "devices": "server",
+    "schedules": "calendar-clock",
     "users": "users",
     "security": "shield",
     "audit": "scroll-text",
@@ -188,6 +190,7 @@ ADMIN_NAV_PERMISSIONS: Final[Mapping[str, Permission]] = {
     "panels": Permission.STATUS_VIEW,
     "controls": Permission.STATUS_VIEW,
     "devices": Permission.STATUS_VIEW,
+    "schedules": Permission.STATUS_VIEW,
     "users": Permission.USERS_MANAGE,
     "security": Permission.SECURITY_MANAGE,
     "audit": Permission.STATUS_VIEW,

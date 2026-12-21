@@ -86,6 +86,13 @@ decisions: [`docs/adr/`](docs/adr/README.md).
   `offline`, `unknown` (nothing to probe yet; does not disable controls), `disabled`, `error`
   (misconfigured, e.g. bad credentials). Shown as status chips on panels and cards in the admin.
 
+**Schedule**
+: A timed command: select one **option** of a `scene_group` (a look, a plug's On/Off) or set a `mute`,
+  **once** on a date or **weekly** on chosen days (optionally between two dates), at a wall-clock time
+  in the server's time zone. Runs as the system actor `schedule:<id>`; a run noticed more than 5 minutes
+  late is "missed", not run. Not to be confused with the reserved panel `sleep`/`wake` messages.
+  Code: `core/schedules.py` (`Schedule`, `Scheduler`), `web/pages/admin/schedules.py`.
+
 ## State
 
 **Confirmed / Assumed / Pending** (control state status)

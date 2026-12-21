@@ -20,7 +20,7 @@ import logging
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any, Final
 
 from sqlalchemy import case, func, literal_column, or_
@@ -46,6 +46,7 @@ from automation_server.core.model import (
     SiteConfig,
     Theme,
 )
+from automation_server.core.schedules import Schedule
 from automation_server.db.engine import Database
 from automation_server.db.tables import (
     ApiTokenRow,
@@ -60,6 +61,7 @@ from automation_server.db.tables import (
     PanelRow,
     PanelTokenRow,
     PinRow,
+    ScheduleRow,
     SessionRow,
     SettingRow,
     UserRow,
@@ -77,6 +79,7 @@ __all__ = [
     "PinRecord",
     "Repo",
     "RepoError",
+    "ScheduleFields",
     "SessionRecord",
     "UserRecord",
 ]
@@ -228,6 +231,22 @@ class ApiTokenRecord:
     revoked_at: datetime | None
 
 
+@dataclass(frozen=True, slots=True)
+class ScheduleFields:
+    """What an admin edits on a schedule (``core.schedules``); validated by the caller."""
+
+    name: str
+    enabled: bool
+    control_id: str
+    value: str | bool
+    repeat: str
+    at_time: time
+    on_date: date | None = None
+    days: frozenset[int] = frozenset()
+    start_date: date | None = None
+    end_date: date | None = None
+
+
 class _Unset:
     __slots__ = ()
 
@@ -312,6 +331,47 @@ def _session(row: SessionRow) -> SessionRecord:
         ip=row.ip,
         user_agent=row.user_agent,
     )
+
+
+def _schedule(row: ScheduleRow) -> Schedule:
+    value = _loads(row.value, "")
+    return Schedule(
+        id=_id(row.id),
+        name=row.name,
+        enabled=bool(row.enabled),
+        control_id=row.control_id,
+        value=value if isinstance(value, str | bool) else str(value),
+        repeat="weekly" if row.repeat == "weekly" else "once",
+        at_time=time.fromisoformat(row.at_time),
+        on_date=date.fromisoformat(row.on_date) if row.on_date else None,
+        days=frozenset(d for d in _loads(row.days, []) if isinstance(d, int) and 0 <= d <= 6),
+        start_date=date.fromisoformat(row.start_date) if row.start_date else None,
+        end_date=date.fromisoformat(row.end_date) if row.end_date else None,
+        handled_until=_req_dt(row.handled_until),
+        last_run_at=_dt(row.last_run_at),
+        last_status=row.last_status,  # type: ignore[arg-type]
+        last_message=row.last_message,
+        created_by=row.created_by,
+        created_at=_req_dt(row.created_at),
+        updated_at=_req_dt(row.updated_at),
+    )
+
+
+def _schedule_values(fields: ScheduleFields) -> dict[str, Any]:
+    if fields.repeat not in ("once", "weekly"):
+        raise ValueError(f"unknown repeat {fields.repeat!r}")
+    return {
+        "name": fields.name,
+        "enabled": fields.enabled,
+        "control_id": fields.control_id,
+        "value": _dumps(fields.value),
+        "repeat": fields.repeat,
+        "at_time": fields.at_time.strftime("%H:%M"),
+        "on_date": fields.on_date.isoformat() if fields.on_date else None,
+        "days": _dumps(sorted(fields.days)),
+        "start_date": fields.start_date.isoformat() if fields.start_date else None,
+        "end_date": fields.end_date.isoformat() if fields.end_date else None,
+    }
 
 
 def _panel_record(row: PanelRow) -> PanelRecord:
@@ -1478,3 +1538,88 @@ class Repo:
     def delete_api_token(self, token_id: str) -> bool:
         with self.db.session() as s:
             return s.exec(delete(ApiTokenRow).where(col(ApiTokenRow.id) == token_id)).rowcount > 0
+
+    # ================================================================== schedules
+    def list_schedules(self) -> list[Schedule]:
+        with self.db.session() as s:
+            rows = s.exec(select(ScheduleRow).order_by(col(ScheduleRow.at_time), col(ScheduleRow.id))).all()
+            return [_schedule(r) for r in rows]
+
+    def get_schedule(self, schedule_id: int) -> Schedule | None:
+        with self.db.session() as s:
+            row = s.get(ScheduleRow, schedule_id)
+            return None if row is None else _schedule(row)
+
+    def create_schedule(self, fields: ScheduleFields, *, created_by: str | None = None) -> Schedule:
+        """A new schedule; nothing at or before now fires (``handled_until`` = now)."""
+        now = self._now_iso()
+        row = ScheduleRow(
+            **_schedule_values(fields),
+            handled_until=now,
+            created_by=created_by,
+            created_at=now,
+            updated_at=now,
+        )
+        with self.db.session() as s:
+            s.add(row)
+            s.flush()
+            return _schedule(row)
+
+    def update_schedule(self, schedule_id: int, fields: ScheduleFields) -> Schedule | None:
+        """Replace what an admin edits; re-arms from now (a time moved into the past never fires)."""
+        now = self._now_iso()
+        with self.db.session() as s:
+            row = s.get(ScheduleRow, schedule_id)
+            if row is None:
+                return None
+            for name, value in _schedule_values(fields).items():
+                setattr(row, name, value)
+            row.handled_until = now
+            row.updated_at = now
+            s.add(row)
+            s.flush()
+            return _schedule(row)
+
+    def set_schedule_enabled(self, schedule_id: int, enabled: bool) -> Schedule | None:
+        """Enable or disable; enabling re-arms from now (what was due while off never fires)."""
+        now = self._now_iso()
+        with self.db.session() as s:
+            row = s.get(ScheduleRow, schedule_id)
+            if row is None:
+                return None
+            row.enabled = enabled
+            if enabled:
+                row.handled_until = now
+            row.updated_at = now
+            s.add(row)
+            s.flush()
+            return _schedule(row)
+
+    def delete_schedule(self, schedule_id: int) -> bool:
+        with self.db.session() as s:
+            return s.exec(delete(ScheduleRow).where(col(ScheduleRow.id) == schedule_id)).rowcount > 0
+
+    def record_schedule_run(
+        self,
+        schedule_id: int,
+        *,
+        handled_until: datetime,
+        status: str,
+        message: str | None,
+        ran_at: datetime | None,
+    ) -> bool:
+        """Store an occurrence's outcome and move ``handled_until`` forward (never back)."""
+        values: dict[str, Any] = {"last_status": status, "last_message": message}
+        if ran_at is not None:
+            values["last_run_at"] = utc_iso(ran_at)
+        stamp = utc_iso(handled_until)
+        with self.db.session() as s:
+            row = s.get(ScheduleRow, schedule_id)
+            if row is None:
+                return False
+            if stamp > row.handled_until:
+                row.handled_until = stamp
+            for name, value in values.items():
+                setattr(row, name, value)
+            s.add(row)
+            return True

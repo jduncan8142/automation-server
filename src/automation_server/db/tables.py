@@ -1,4 +1,5 @@
-"""SQLModel tables for the current schema (architecture §8.4; v2 added ``panel_controls.options``).
+"""SQLModel tables for the current schema (architecture §8.4; v2 added ``panel_controls.options``, v3
+``schedules``).
 
 Conventions:
 
@@ -40,6 +41,7 @@ __all__ = [
     "PanelRow",
     "PanelTokenRow",
     "PinRow",
+    "ScheduleRow",
     "SessionRow",
     "SettingRow",
     "UserRow",
@@ -303,3 +305,32 @@ class ApiTokenRow(SQLModel, table=True):
     created_at: str = Field(sa_column=_text(nullable=False))
     last_used_at: str | None = Field(default=None, sa_column=_text())
     revoked_at: str | None = Field(default=None, sa_column=_text())
+
+
+class ScheduleRow(SQLModel, table=True):
+    """Schema v3: a timed command (``core.schedules``): select a look or set a mute at a date and time,
+    once or on chosen weekdays. ``control_id`` is deliberately **not** a foreign key: a seed import that
+    drops the control must not delete the schedule silently; it shows "Needs setup" instead."""
+
+    __tablename__ = "schedules"
+    __table_args__ = (CheckConstraint("repeat IN ('once','weekly')", name="ck_schedules_repeat"),)
+
+    id: int | None = Field(default=None, sa_column=Column(Integer, primary_key=True))
+    name: str = Field(sa_column=_text(nullable=False))
+    enabled: bool = Field(default=True, sa_column=Column(Boolean, nullable=False, server_default=text("1")))
+    control_id: str = Field(sa_column=_text(nullable=False))
+    value: str = Field(sa_column=_text(nullable=False))  # JSON: option key (str) or mute (bool)
+    repeat: str = Field(sa_column=_text(nullable=False))
+    on_date: str | None = Field(default=None, sa_column=_text())  # YYYY-MM-DD, repeat = once
+    days: str = Field(default="[]", sa_column=_text(nullable=False, default="[]"))  # JSON weekdays, 0 = Mon
+    at_time: str = Field(sa_column=_text(nullable=False))  # HH:MM, site local time
+    start_date: str | None = Field(default=None, sa_column=_text())  # weekly: first day (inclusive)
+    end_date: str | None = Field(default=None, sa_column=_text())  # weekly: last day (inclusive)
+    handled_until: str = Field(sa_column=_text(nullable=False))
+    """UTC: every occurrence at or before this instant is done (run, failed or missed)."""
+    last_run_at: str | None = Field(default=None, sa_column=_text())
+    last_status: str | None = Field(default=None, sa_column=_text())  # ok | warning | failed | missed
+    last_message: str | None = Field(default=None, sa_column=_text())
+    created_by: str | None = Field(default=None, sa_column=_text())
+    created_at: str = Field(sa_column=_text(nullable=False))
+    updated_at: str = Field(sa_column=_text(nullable=False))

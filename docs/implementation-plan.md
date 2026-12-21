@@ -23,7 +23,7 @@ wave. Where this file and `architecture.md` disagree, **this file wins**.
 | PIN (OD 8) | One site-wide PIN, 6 digits default. Per-panel override: schema column only, no UI in v1. |
 | HTTPS (OD 9) | Plain HTTP, `server.https=false` default. **Implement `security.admin_cidrs`** (critic C6 option a): optional list; when non-empty, `/login`, `/setup`, `/admin/*`, `/api/*` and `/ws/admin` are refused (403) from other source networks. Default empty = unrestricted. |
 | Branding (OD 10) | `config.toml` + `brand/` dir only; admin Brand page is a read-only preview. |
-| Schedules (OD 13) | Deferred to v1.1. |
+| Schedules (OD 13) | Deferred to v1.1. **Built:** `core.schedules` + Admin → Schedules (timed looks / mutes, once or weekly). |
 | Critic R1 (cap semantics) | **Adopt "never raise above cap":** for a capped actor, `applied = min(value, max(cap, current))` where `current` is the control's current known value (or `cap` if unknown). A public touch can lower an engineer's +5 dB but never raise above `max(cap, current)`. `max_rise_per_s` is deferred to v1.1. |
 | Critic C5 (tap-jump) | **Custom slider, not native `<input type=range>`.** `role="slider"` element with pointer capture and **relative drag** (moving from wherever the finger lands; a tap never jumps the value), keyboard arrows/PageUp/PageDown/Home/End, `aria-valuenow/min/max/valuetext`. Vertical in strips, horizontal allowed for portrait. |
 | Critic R3 (X32 echo) | Not in v1. Own-write confirmation = delayed GET (250 ms, configurable). |
