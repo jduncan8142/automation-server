@@ -139,6 +139,39 @@ about 40 mm behind the wall surface. Any 2×4 or 3⅝″ steel-stud wall is deep
 Every iOS browser uses the system WebKit, so installing Chrome on an iPad changes nothing. On an iPad,
 use Guided Access (Settings › Accessibility) to lock it to Safari, and add the panel to the Home Screen.
 
+## Ready-made image (Raspberry Pi 5 + Touch Display 2)
+
+[`deploy/kiosk/image/build-image.sh`](../../deploy/kiosk/image/build-image.sh) builds a card image that
+does steps 1 and 2 below and most of step 4 for you: Raspberry Pi OS **Lite** (Trixie) with labwc and
+Chromium, no desktop, no display manager and no login prompt on the screen. Build it on a Linux PC:
+
+```bash
+sudo deploy/kiosk/image/build-image.sh --ssh-key ~/.ssh/id_ed25519.pub --server http://192.168.50.2:8000 \
+    --hostname wall-panel-1 --timezone America/Chicago --out wall-panel.img.xz
+```
+
+Flash `wall-panel.img.xz` with Raspberry Pi Imager ("Use custom", **no** OS customisation: the image
+ignores it) or `dd`. The first boot fills the card and needs no internet.
+
+**Settings** are in `panel.txt` on the card's `bootfs` partition, which any PC can open: server address,
+host name, time zone, rotation, scale, blanking, NTP server and panel slug. They are applied at **every** boot
+by `panel-setup`, so change them there and not with `install-kiosk.sh`, whose changes the next boot undoes.
+Over SSH: `sudo nano /boot/firmware/panel.txt && sudo panel-setup && sudo systemctl restart panel-session`.
+A file `authorized_keys` next to it replaces the admin user's SSH keys at the next boot.
+
+Differences from the manual steps:
+
+| Item | In the image |
+|---|---|
+| Session | `panel-session.service` runs labwc on tty1 as `kiosk` (no sudo, no login shell). labwc reads only the kiosk user's `autostart` and the root-owned `/etc/panel-kiosk-rc.xml`, so there is no taskbar and none of labwc's key bindings or menus, and touch is mapped to the rotated display |
+| Display output | `panel-setup` finds `DSI-1` or `DSI-2` itself and passes it to `--rotate`; default `ROTATE=90`, `SCALE=1.5` for the 10.1" display |
+| Before the panel opens | A status screen names the problem (no network, server not answering, mistake in `panel.txt`) and shows the panel's host name and IP address |
+| Power | `usb_max_current_enable=1` in `config.txt`, as Waveshare recommends for the PoE HAT (G). `PSU_MAX_CURRENT` lives in the Pi's EEPROM, not on the card: set it once per Pi as [below](#power-heat-and-display-settings) to silence the 5 A warning |
+| SSH | Keys only, for the admin user only (`--admin`, default `admin`, sudo without a password) |
+
+Then continue with [step 3](#3-pair-the-kiosk). **UNVERIFIED** on real hardware: display detection, rotation and
+touch on the Touch Display 2, blanking and PoE power; run hardware acceptance K1–K15.
+
 ## 1. Prepare the OS and the kiosk user
 
 In Raspberry Pi Imager set the hostname (e.g. `panel-main-1`), an **admin user** for SSH (e.g. `admin`),
@@ -275,6 +308,10 @@ kiosk user's autostart runs `wlr-randr` or `kanshi` outside the managed block.
   layout in kanshi, started from the system autostart; with a user autostart that replaces the system one
   (above), kanshi does not run for the kiosk user. If the session merges the two and the kiosk user has a
   `~/.config/kanshi/config`, kanshi may apply its own transform after ours.
+- **Known not to work with labwc 0.20.2** (Raspberry Pi OS Trixie, December 2026; found in an emulator):
+  the udev tag alone does not rotate touch, and taps land in the wrong place. Use the `rc.xml` `<touch>`
+  mapping described at the end of this item. The [ready-made image](#ready-made-image-raspberry-pi-5--touch-display-2)
+  already does.
 - Touch follows the rotation through the udev `WL_OUTPUT` tag. This needs the Pi OS labwc to honour the
   tag (wlroots reads it through libinput) and the panel's touch controller to be tagged as a touchscreen:
   `udevadm info /dev/input/eventN` (find N with `sudo libinput list-devices`, package `libinput-tools`)

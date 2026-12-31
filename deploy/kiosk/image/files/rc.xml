@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!-- labwc config template: panel-setup writes it to /etc/panel-kiosk-rc.xml with the display's output name. One harmless binding per section keeps labwc from loading its defaults
+     (terminal, window switching, close window, desktop menu). -->
+<labwc_config>
+  <keyboard>
+    <keybind key="XF86Sleep"><action name="None"/></keybind>
+  </keyboard>
+  <mouse>
+    <context name="Root"><mousebind button="Left" action="Press"><action name="None"/></mousebind></context>
+  </mouse>
+  <!-- Without this mapping labwc ignores the output's rotation for touch: taps land in the wrong place. The
+       udev WL_OUTPUT tag set by install-kiosk.sh does not do it (labwc 0.20.2). -->
+  <touch mapToOutput="@OUTPUT@"/>
+</labwc_config>

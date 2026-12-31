@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Background of the kiosk session, visible until Chromium covers it: says what the panel is waiting for and
+# how to reach it. Without it a panel whose server is off is a black screen. Started by labwc's autostart.
+set -u
+
+dir=${XDG_RUNTIME_DIR:?}
+shown=""
+pid=""
+esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
+
+while :; do
+    server=$(sed -n 's/^SERVER=//p' /etc/panel-kiosk.conf 2>/dev/null | tail -n 1)
+    address=$(hostname -I 2>/dev/null | cut -d' ' -f1)
+    colour="#f2b84b"
+    if [[ -s /run/panel-setup.error ]]; then
+        title="Check panel.txt"
+        detail=$(head -c 110 /run/panel-setup.error)
+    elif [[ -z $address ]]; then
+        title="No network"
+        detail="Check the network cable and the switch port."
+    elif curl -fs -o /dev/null --max-time 3 "$server/healthz"; then
+        title="Opening the panel"
+        detail=$server
+        colour="#5fd38d"
+    else
+        title="Waiting for the automation server"
+        detail=$server
+    fi
+    now="$title|$detail|$address"
+    if [[ $now != "$shown" ]]; then
+        cat >"$dir/panel-status.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1920" height="1200">
+<rect width="1280" height="800" fill="#14161a"/>
+<circle cx="640" cy="290" r="14" fill="$colour"/>
+<g font-family="DejaVu Sans" text-anchor="middle" fill="#f3f4f6">
+<text x="640" y="380" font-size="42">$(esc "$title")</text>
+<text x="640" y="435" font-size="22" fill="#b6bcc6">$(esc "$detail")</text>
+<text x="640" y="740" font-size="20" fill="#8a919e">$(esc "$(hostname).local   ${address:-no address}")</text>
+</g></svg>
+EOF
+        if rsvg-convert -o "$dir/panel-status.png" "$dir/panel-status.svg"; then
+            swaybg -m fit -c 14161a -i "$dir/panel-status.png" 2>/dev/null &
+            new=$!
+            sleep 1 # draw the new background before removing the old one
+            [[ -n $pid ]] && kill "$pid" 2>/dev/null
+            pid=$new
+            shown=$now
+        fi
+    fi
+    sleep 10
+done

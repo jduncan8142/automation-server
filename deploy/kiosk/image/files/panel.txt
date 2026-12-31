@@ -1,0 +1,30 @@
+# Wall panel settings. This file is on the card's "bootfs" partition, so any computer can edit it.
+# panel-setup applies it at every boot: change a value, save, and restart the panel.
+# Over SSH: sudo nano /boot/firmware/panel.txt && sudo panel-setup && sudo systemctl restart panel-session
+# KEY=value lines only. Never put a pairing code, PIN or password here.
+
+# The automation server: scheme, host and port, nothing else. The host must be in the server's allowed_hosts.
+# A .local name only works when the panel and the server are on the same network; otherwise use the IP address.
+SERVER=http://automation-server.local:8000
+
+# Network name: ssh <admin user>@<HOSTNAME>.local
+HOSTNAME=wall-panel-1
+# For example America/Chicago.
+TIMEZONE=Etc/UTC
+
+# Landscape mounting of a portrait-native Touch Display 2: 90, or 270 if the picture is upside down.
+# 0 = portrait. The DSI connector in use is detected.
+ROTATE=90
+
+# 1.5 lays the 10.1" display (1920x1200) out at the 1280x800 the panel page is designed for.
+# Use 1 for the 5" and 7" displays.
+SCALE=1.5
+
+# Turn the backlight off after this many idle seconds; 0 = never.
+BLANK_AFTER=1800
+
+# Time server; empty = internet time servers. On an isolated network use the automation server's address.
+NTP=
+
+# Only for a panel in "open" auth mode on a server with several panels.
+PANEL=
