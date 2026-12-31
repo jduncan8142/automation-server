@@ -71,6 +71,13 @@ if [[ -z $output ]]; then
     rotate=0
 fi
 
+# Root-owned and outside the kiosk user's home, so an escape from the browser cannot add key bindings to it.
+if [[ -n $output ]]; then
+    sed "s/@OUTPUT@/$output/" "$KIOSK_DIR/rc.xml" >/etc/panel-kiosk-rc.xml
+else
+    sed '/@OUTPUT@/d' "$KIOSK_DIR/rc.xml" >/etc/panel-kiosk-rc.xml
+fi
+
 [[ -n $ntp ]] || rm -f /etc/chrony/sources.d/automation-server.sources
 args=(--no-apt --user kiosk --server "$(get SERVER)" --panel "$(get PANEL)" --rotate "${rotate:-0}" --blank-after "${blank:-0}")
 [[ -n $output ]] && args+=(--output "$output")
@@ -85,7 +92,3 @@ printf '%s\n' "$message"
 flags="--ozone-platform=wayland --force-device-scale-factor=$scale"
 sed -i -e '/^[[:space:]]*CHROMIUM_FLAGS[[:space:]]*=/d' "$CONF"
 printf 'CHROMIUM_FLAGS=%s\n' "$flags" >>"$CONF"
-
-# The installer's touch rule normally waits for a reboot; the kiosk session has not started yet.
-udevadm trigger --subsystem-match=input --action=change || true
-udevadm settle --timeout=5 || true

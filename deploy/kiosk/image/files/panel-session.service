@@ -20,7 +20,7 @@ StandardError=journal
 UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=labwc XCURSOR_THEME=panel-blank
-ExecStart=/usr/bin/labwc
+ExecStart=/usr/bin/labwc -c /etc/panel-kiosk-rc.xml
 Restart=always
 RestartSec=2
 

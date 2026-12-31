@@ -127,12 +127,11 @@ kiosk_uid=$(in_root id -u kiosk)
 share=$ROOT/usr/local/share/panel-kiosk
 install -d "$share"
 install -m 0755 "$HERE/../install-kiosk.sh" "$HERE/../panel-kiosk.sh" "$share/"
-install -m 0644 "$HERE/../labwc-autostart" "$HERE/../kiosk.conf.example" "$share/"
+install -m 0644 "$HERE/../labwc-autostart" "$HERE/../kiosk.conf.example" "$HERE/files/rc.xml" "$share/"
 install -m 0755 "$HERE/files/panel-setup" "$ROOT/usr/local/sbin/panel-setup"
 install -m 0755 "$HERE/files/panel-status" "$ROOT/usr/local/bin/panel-status"
 install -m 0644 "$HERE/files/panel-setup.service" "$HERE/files/panel-session.service" "$ROOT/etc/systemd/system/"
 install -d -o "$kiosk_uid" -g "$kiosk_uid" "$ROOT/home/kiosk/.config" "$ROOT/home/kiosk/.config/labwc"
-install -m 0644 -o "$kiosk_uid" -g "$kiosk_uid" "$HERE/files/rc.xml" "$ROOT/home/kiosk/.config/labwc/rc.xml"
 printf '/usr/local/bin/panel-status &\n' >"$ROOT/home/kiosk/.config/labwc/autostart"
 chown "$kiosk_uid:$kiosk_uid" "$ROOT/home/kiosk/.config/labwc/autostart"
 
