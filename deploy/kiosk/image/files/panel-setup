@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Apply /boot/firmware/panel.txt to this wall panel. Run by panel-setup.service at every boot, before the
+# kiosk session starts, and by hand after an edit. Everything the panel needs is set by install-kiosk.sh;
+# this script only reads the settings, finds the display's output name and handles host-level settings.
+set -euo pipefail
+
+SETTINGS=${PANEL_SETTINGS:-/boot/firmware/panel.txt}
+KEYS=/boot/firmware/authorized_keys
+ERROR_FILE=/run/panel-setup.error
+KIOSK_DIR=/usr/local/share/panel-kiosk
+CONF=/etc/panel-kiosk.conf
+ADMIN=$(cat /etc/panel-admin-user)
+
+fail() {
+    printf 'panel-setup: %s\n' "$*" >&2
+    printf '%s\n' "$*" >"$ERROR_FILE" # shown on the panel by panel-status
+    exit 1
+}
+[[ $EUID -eq 0 ]] || { echo "run as root (sudo panel-setup)" >&2; exit 1; }
+rm -f -- "$ERROR_FILE"
+[[ -r $SETTINGS ]] || fail "panel.txt is missing from the bootfs partition"
+
+get() { # KEY: the last KEY=value, without CR (Notepad), surrounding blanks, quotes or a trailing " # comment"
+    tr -d '\r' <"$SETTINGS" | sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" | tail -n 1 |
+        sed -e 's/^#.*$//' -e 's/[[:space:]]\{1,\}#.*$//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/'
+}
+
+# SSH first: a mistake further down must not lock the admin out.
+if [[ -s $KEYS ]]; then
+    home=$(getent passwd "$ADMIN" | cut -d: -f6)
+    install -d -m 0700 -o "$ADMIN" -g "$ADMIN" "$home/.ssh"
+    tr -d '\r' <"$KEYS" | install -m 0600 -o "$ADMIN" -g "$ADMIN" /dev/stdin "$home/.ssh/authorized_keys"
+fi
+
+name=$(get HOSTNAME)
+if [[ -n $name && $name != "$(cat /etc/hostname)" ]]; then
+    [[ $name =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] || fail "HOSTNAME in panel.txt is not a valid name: $name"
+    printf '%s\n' "$name" >/etc/hostname
+    sed -i '/^127\.0\.1\.1[[:space:]]/d' /etc/hosts
+    printf '127.0.1.1\t%s\n' "$name" >>/etc/hosts
+    hostname "$name"
+    systemctl --no-block try-restart avahi-daemon.service || true
+fi
+
+zone=$(get TIMEZONE)
+if [[ -n $zone ]]; then
+    [[ $zone =~ ^[A-Za-z0-9_+/-]+$ && -f /usr/share/zoneinfo/$zone ]] || fail "TIMEZONE in panel.txt is unknown: $zone"
+    ln -sfn "/usr/share/zoneinfo/$zone" /etc/localtime
+fi
+
+rotate=$(get ROTATE)
+blank=$(get BLANK_AFTER)
+ntp=$(get NTP)
+scale=$(get SCALE)
+[[ ${scale:=1} =~ ^[0-9](\.[0-9]+)?$ ]] || fail "SCALE in panel.txt must be a number such as 1.5: $scale"
+
+# The kernel names the display DSI-1 or DSI-2 depending on the connector; labwc uses the same name.
+output=""
+for ((i = 0; i < 20; i++)); do
+    for status in /sys/class/drm/card*-DSI-*/status; do
+        [[ -r $status && $(<"$status") == connected ]] || continue
+        output=${status%/status}
+        output=${output##*/card*-}
+        output=DSI-${output##*DSI-}
+        break 2
+    done
+    sleep 0.5
+done
+if [[ -z $output ]]; then
+    echo "panel-setup: no DSI display found (check the ribbon cable); not rotating" >&2
+    rotate=0
+fi
+
+[[ -n $ntp ]] || rm -f /etc/chrony/sources.d/automation-server.sources
+args=(--no-apt --user kiosk --server "$(get SERVER)" --panel "$(get PANEL)" --rotate "${rotate:-0}" --blank-after "${blank:-0}")
+[[ -n $output ]] && args+=(--output "$output")
+[[ -n $ntp ]] && args+=(--ntp "$ntp")
+[[ -n $(get SERVER) ]] || fail "SERVER is empty in panel.txt"
+if ! message=$("$KIOSK_DIR/install-kiosk.sh" "${args[@]}" 2>&1); then
+    printf '%s\n' "$message" >&2
+    fail "$(sed -e 's/\x1b\[[0-9;]*m//g' <<<"$message" | tail -n 1)"
+fi
+printf '%s\n' "$message"
+
+flags="--ozone-platform=wayland --force-device-scale-factor=$scale"
+sed -i -e '/^[[:space:]]*CHROMIUM_FLAGS[[:space:]]*=/d' "$CONF"
+printf 'CHROMIUM_FLAGS=%s\n' "$flags" >>"$CONF"
+
+# The installer's touch rule normally waits for a reboot; the kiosk session has not started yet.
+udevadm trigger --subsystem-match=input --action=change || true
+udevadm settle --timeout=5 || true

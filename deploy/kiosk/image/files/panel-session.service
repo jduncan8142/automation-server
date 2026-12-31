@@ -1,0 +1,28 @@
+# labwc on tty1 as the unprivileged kiosk user: no display manager, no desktop, no login prompt.
+[Unit]
+Description=Wall panel session (labwc and Chromium)
+Wants=panel-setup.service
+After=panel-setup.service systemd-user-sessions.service systemd-logind.service getty@tty1.service
+Conflicts=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+User=kiosk
+PAMName=login
+WorkingDirectory=~
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=labwc XCURSOR_THEME=panel-blank
+ExecStart=/usr/bin/labwc
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

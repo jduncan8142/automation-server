@@ -1,0 +1,13 @@
+[Unit]
+Description=Apply panel.txt to the wall panel
+RequiresMountsFor=/boot/firmware
+After=local-fs.target systemd-udev-trigger.service
+Before=panel-session.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/panel-setup
+
+[Install]
+WantedBy=graphical.target

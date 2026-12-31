@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!-- Kiosk user's labwc config. One harmless binding per section keeps labwc from loading its defaults
+     (terminal, window switching, close window, desktop menu). -->
+<labwc_config>
+  <keyboard>
+    <keybind key="XF86Sleep"><action name="None"/></keybind>
+  </keyboard>
+  <mouse>
+    <context name="Root"><mousebind button="Left" action="Press"><action name="None"/></mousebind></context>
+  </mouse>
+</labwc_config>
